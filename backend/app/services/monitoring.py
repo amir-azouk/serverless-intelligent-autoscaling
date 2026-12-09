@@ -13,7 +13,7 @@ class MonitoringService:
         self.latencies = []
 
     def record_request(self, latency_ms: float, status_code: int):
-        """Record a completed HTTP request."""
+        """Record a completed order-processing request."""
 
         with self.lock:
             self.request_count += 1
@@ -22,7 +22,11 @@ class MonitoringService:
             if status_code >= 400:
                 self.error_count += 1
 
-    def collect_metrics(self, interval_seconds: int = 5):
+    def collect_metrics(
+        self,
+        interval_seconds: float,
+        source: str = "simulated_workload",
+    ):
         """Calculate and reset metrics for the completed interval."""
 
         with self.lock:
@@ -48,11 +52,15 @@ class MonitoringService:
             average_latency = 0.0
             p95_latency = 0.0
 
+        safe_interval = max(interval_seconds, 0.001)
+
         return {
             "timestamp": datetime.now(timezone.utc).isoformat(),
+            "interval_seconds": round(interval_seconds, 2),
+            "source": source,
             "request_count": request_count,
             "request_rate": round(
-                request_count / interval_seconds, 2
+                request_count / safe_interval, 2
             ),
             "avg_latency_ms": round(average_latency, 2),
             "p95_latency_ms": round(p95_latency, 2),

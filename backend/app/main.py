@@ -18,12 +18,19 @@ logger = logging.getLogger(__name__)
 async def collect_metrics_periodically():
     """Collect and store application metrics every five seconds."""
 
+    last_collection_time = time.monotonic()
+
     while True:
         await asyncio.sleep(5)
 
+        current_time = time.monotonic()
+        actual_interval = current_time - last_collection_time
+        last_collection_time = current_time
+
         try:
             metrics = monitoring_service.collect_metrics(
-                interval_seconds=5
+                interval_seconds=actual_interval,
+                source="simulated_workload",
             )
 
             save_metrics(metrics)
@@ -69,12 +76,14 @@ async def collect_request_metrics(request: Request, call_next):
         return response
 
     finally:
-        latency_ms = (time.perf_counter() - start_time) * 1000
+        # Only include simulated order requests in workload metrics.
+        if request.method == "POST" and request.url.path == "/orders":
+            latency_ms = (time.perf_counter() - start_time) * 1000
 
-        monitoring_service.record_request(
-            latency_ms=latency_ms,
-            status_code=status_code,
-        )
+            monitoring_service.record_request(
+                latency_ms=latency_ms,
+                status_code=status_code,
+            )
 
 
 @app.get("/")
