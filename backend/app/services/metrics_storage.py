@@ -9,8 +9,8 @@ METRICS_DIRECTORY = PROJECT_ROOT / "ml" / "data" / "raw"
 
 METRICS_DIRECTORY.mkdir(parents=True, exist_ok=True)
 
-# Keep the original dataset unchanged.
-METRICS_FILE = METRICS_DIRECTORY / "workload_metrics_v3.csv"
+# Create a new dataset without modifying previous versions.
+METRICS_FILE = METRICS_DIRECTORY / "workload_metrics_v4.csv"
 
 FIELDNAMES = [
     "timestamp",
@@ -20,6 +20,10 @@ FIELDNAMES = [
     "scenario",
     "request_count",
     "request_rate",
+    "observed_request_span_seconds",
+    "observed_request_rate",
+    "first_request_at",
+    "last_request_at",
     "avg_latency_ms",
     "p95_latency_ms",
     "error_rate",
