@@ -85,6 +85,60 @@
           "title": "Request Rate",
           "type": "number"
         },
+        "observed_request_span_seconds": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Time between first and last request in the window.",
+          "title": "Observed Request Span Seconds"
+        },
+        "observed_request_rate": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "request_count / observed span; null if span is 0.",
+          "title": "Observed Request Rate"
+        },
+        "first_request_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "First Request At"
+        },
+        "last_request_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Last Request At"
+        },
         "avg_latency_ms": {
           "anyOf": [
             {

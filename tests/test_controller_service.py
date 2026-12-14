@@ -291,3 +291,40 @@ def test_experiment_id_and_scenario_kept(clock):
     assert d["experiment_id"] == "exp-2026-12-14-spike-predictive"  # decisions carry it too
     assert ctrl.latest_metrics.experiment_id == "exp-2026-12-14-spike-predictive"
     assert ctrl.latest_metrics.scenario == "spike"
+
+
+def amir_v4_row(at, cpu=0.237, mem=0.86):
+    """All 17 fields Amir's workload_metrics_v4 rows contain (monitoring.py, 14 Dec),
+    with CPU/memory as the agreed fractions."""
+    return {
+        "timestamp": at.isoformat(),
+        "interval_seconds": 5.0,
+        "source": "simulated_workload",
+        "experiment_id": "6f1c2b9e-0d7a-4c55-9a51-2f3e8a1b7c40",
+        "scenario": "constant",
+        "request_count": 25,
+        "request_rate": 5.0,
+        "observed_request_span_seconds": 4.8,
+        "observed_request_rate": 5.21,
+        "first_request_at": (at - timedelta(seconds=4.9)).isoformat(),
+        "last_request_at": (at - timedelta(seconds=0.1)).isoformat(),
+        "avg_latency_ms": 60.07,
+        "p95_latency_ms": 62.33,
+        "error_rate": 0.0,
+        "cpu_utilisation": cpu,
+        "memory_utilisation": mem,
+        "active_instances": None,
+    }
+
+
+def test_amir_v4_row_with_all_17_fields_accepted(clock):
+    ctrl = Controller(settings(), clock=clock)
+    with TestClient(create_app(ctrl)) as c:
+        r = c.post("/metrics", json=amir_v4_row(T0))
+        assert r.status_code == 200, r.text
+    assert ctrl.latest_metrics.observed_request_rate == 5.21
+
+
+def test_amir_v4_row_with_percent_cpu_still_rejected(clock):
+    with client_for(settings(), clock) as c:
+        assert c.post("/metrics", json=amir_v4_row(T0, cpu=23.7, mem=86.0)).status_code == 422

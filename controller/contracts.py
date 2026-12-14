@@ -117,6 +117,14 @@ class MetricsSnapshot(_Strict):
 
     request_count: Optional[int] = Field(default=None, ge=0, description="Requests in the interval.")
     request_rate: float = Field(ge=0, description="Requests per second over the interval.")
+    # Extra fields in Amir's workload_metrics_v4 rows (backend/app/services/monitoring.py).
+    # Accepted and kept for evaluation; the controller's decisions use request_rate.
+    observed_request_span_seconds: Optional[float] = Field(
+        default=None, ge=0, description="Time between first and last request in the window.")
+    observed_request_rate: Optional[float] = Field(
+        default=None, ge=0, description="request_count / observed span; null if span is 0.")
+    first_request_at: Optional[datetime] = None
+    last_request_at: Optional[datetime] = None
     avg_latency_ms: Optional[float] = Field(default=None, ge=0)
     p95_latency_ms: Optional[float] = Field(default=None, ge=0)
     error_rate: Optional[float] = Field(default=None, ge=0, le=1, description="Proportion of failed requests.")
@@ -129,6 +137,11 @@ class MetricsSnapshot(_Strict):
         default=None, ge=0, description="Cloud Run only: warm instances not serving (cost of min-instances).")
 
     _utc = field_validator("timestamp")(_require_utc)
+
+    @field_validator("first_request_at", "last_request_at")
+    @classmethod
+    def _optional_utc(cls, v: Optional[datetime]) -> Optional[datetime]:
+        return None if v is None else _require_utc(v)
 
 
 class PredictionRequest(_Strict):

@@ -47,7 +47,7 @@ Field names (unchanged): `timestamp`, `request_count`, `request_rate` (requests/
 `avg_latency_ms`, `p95_latency_ms`, `error_rate` (0–1), `cpu_utilisation` (**fraction 0–1**),
 `memory_utilisation` (**fraction 0–1**), `active_instances`.
 
-Additions (all agreed 14 Dec):
+Additions (agreed 14 Dec; the controller accepts all 17 fields of `workload_metrics_v4.csv`):
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
@@ -57,6 +57,9 @@ Additions (all agreed 14 Dec):
 | `scenario` | string | no | e.g. `spike`, `bursty` |
 | `service` | string | no | |
 | `idle_instances` | int | no | Cloud Run only |
+| `observed_request_span_seconds` | float ≥ 0 | no | From Amir's v4 rows: time between first and last request in the window |
+| `observed_request_rate` | float ≥ 0 | no | v4: `request_count` / observed span; null if span is 0 |
+| `first_request_at`, `last_request_at` | UTC timestamp | no | v4: first/last request in the window |
 
 Rules enforced by the controller (rejected with HTTP 422 otherwise):
 - `timestamp` must be **UTC with an explicit offset** (`Z` or `+00:00`). Naive or non-UTC times are rejected.
