@@ -87,3 +87,75 @@ def test_completed_experiment_is_removed_after_metrics_collection():
     assert records[0]["avg_latency_ms"] == 50.0
 
     assert ("experiment-001", "constant") not in service.experiments
+    
+def test_request_rate_uses_experiment_overlap_duration(monkeypatch):
+    service = MonitoringService()
+
+    window_start = datetime(2026, 12, 14, 12, 0, 0, tzinfo=timezone.utc)
+    window_end = window_start + timedelta(seconds=5)
+
+    service.last_collection_at = window_start
+
+    service.experiments[("experiment-002", "constant")] = {
+        "start_time": window_start + timedelta(seconds=2),
+        "end_time": window_end,
+    }
+
+    service.requests[("experiment-002", "constant")] = {
+        "request_count": 10,
+        "error_count": 0,
+        "latencies": [50.0] * 10,
+        "first_request_at": window_start + timedelta(seconds=2),
+        "last_request_at": window_start + timedelta(seconds=4),
+    }
+
+    monkeypatch.setattr(
+        "app.services.monitoring.datetime",
+        type(
+            "FixedDateTime",
+            (),
+            {"now": staticmethod(lambda tz=None: window_end)},
+        ),
+    )
+
+    records = service.collect_metrics(interval_seconds=5.0)
+
+    assert len(records) == 1
+    assert records[0]["request_rate"] == 3.33
+
+
+def test_request_rate_uses_full_experiment_overlap(monkeypatch):
+    service = MonitoringService()
+
+    window_start = datetime(2026, 12, 14, 12, 0, 0, tzinfo=timezone.utc)
+    window_end = window_start + timedelta(seconds=5)
+
+    service.last_collection_at = window_start
+
+    service.experiments[("experiment-003", "constant")] = {
+        "start_time": window_start,
+        "end_time": window_end,
+    }
+
+    service.requests[("experiment-003", "constant")] = {
+        "request_count": 10,
+        "error_count": 0,
+        "latencies": [50.0] * 10,
+        "first_request_at": window_start,
+        "last_request_at": window_start + timedelta(seconds=4),
+    }
+
+    monkeypatch.setattr(
+        "app.services.monitoring.datetime",
+        type(
+            "FixedDateTime",
+            (),
+            {"now": staticmethod(lambda tz=None: window_end)},
+        ),
+    )
+
+    records = service.collect_metrics(interval_seconds=5.0)
+
+    assert len(records) == 1
+    assert records[0]["request_rate"] == 2.0
+
