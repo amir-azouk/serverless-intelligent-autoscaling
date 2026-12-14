@@ -1,0 +1,89 @@
+
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from app.services.monitoring import MonitoringService
+
+
+def test_start_experiment_records_start_time():
+    service = MonitoringService()
+
+    start_time = service.start_experiment(
+        "experiment-001",
+        "constant",
+    )
+
+    experiment = service.experiments[
+        ("experiment-001", "constant")
+    ]
+
+    assert isinstance(start_time, datetime)
+    assert start_time.tzinfo == timezone.utc
+    assert experiment["start_time"] == start_time
+    assert experiment["end_time"] is None
+
+
+def test_cannot_start_same_experiment_twice():
+    service = MonitoringService()
+
+    service.start_experiment("experiment-001", "constant")
+
+    with pytest.raises(ValueError, match="Experiment already exists"):
+        service.start_experiment("experiment-001", "constant")
+
+
+def test_end_experiment_records_end_time():
+    service = MonitoringService()
+
+    service.start_experiment("experiment-001", "constant")
+    end_time = service.end_experiment("experiment-001", "constant")
+
+    experiment = service.experiments[
+        ("experiment-001", "constant")
+    ]
+
+    assert isinstance(end_time, datetime)
+    assert end_time.tzinfo == timezone.utc
+    assert experiment["end_time"] == end_time
+    assert end_time >= experiment["start_time"]
+
+
+def test_cannot_end_experiment_that_does_not_exist():
+    service = MonitoringService()
+
+    with pytest.raises(ValueError, match="Experiment not found"):
+        service.end_experiment("experiment-001", "constant")
+
+
+def test_cannot_end_experiment_twice():
+    service = MonitoringService()
+
+    service.start_experiment("experiment-001", "constant")
+    service.end_experiment("experiment-001", "constant")
+
+    with pytest.raises(ValueError, match="already ended"):
+        service.end_experiment("experiment-001", "constant")
+
+
+def test_completed_experiment_is_removed_after_metrics_collection():
+    service = MonitoringService()
+
+    service.start_experiment("experiment-001", "constant")
+    service.record_request(
+        latency_ms=50.0,
+        status_code=200,
+        experiment_id="experiment-001",
+        scenario="constant",
+    )
+    service.end_experiment("experiment-001", "constant")
+
+    records = service.collect_metrics(interval_seconds=5.0)
+
+    assert len(records) == 1
+    assert records[0]["experiment_id"] == "experiment-001"
+    assert records[0]["scenario"] == "constant"
+    assert records[0]["request_count"] == 1
+    assert records[0]["avg_latency_ms"] == 50.0
+
+    assert ("experiment-001", "constant") not in service.experiments

@@ -11,6 +11,9 @@ class MonitoringService:
         self.requests = {}
         self.experiments = {}
 
+        # Track the actual start of the first collection window.
+        self.last_collection_at = datetime.now(timezone.utc)
+
     def start_experiment(
         self,
         experiment_id: str,
@@ -93,20 +96,17 @@ class MonitoringService:
         """Calculate metrics separately for each experiment."""
 
         window_end = datetime.now(timezone.utc)
-        safe_interval = max(interval_seconds, 0.001)
 
         with self.lock:
+            window_start = self.last_collection_at
+            self.last_collection_at = window_end
+
+            # Swap the request buffer so new requests can be recorded
+            # while the current batch is processed.
             requests = self.requests
             self.requests = {}
 
             experiments = self.experiments.copy()
-
-        window_start = (
-            window_end
-            - __import__("datetime").timedelta(
-                seconds=interval_seconds
-            )
-        )
 
         metrics_records = []
 
@@ -114,9 +114,13 @@ class MonitoringService:
             key = (experiment_id, scenario)
             experiment = experiments.get(key)
 
+            # Calculate the time the experiment overlapped
+            # with this monitoring collection window.
             if experiment is not None:
                 experiment_start = experiment["start_time"]
-                experiment_end = experiment["end_time"] or window_end
+                experiment_end = (
+                    experiment["end_time"] or window_end
+                )
 
                 overlap_start = max(window_start, experiment_start)
                 overlap_end = min(window_end, experiment_end)
@@ -125,26 +129,42 @@ class MonitoringService:
                     0.0,
                     (overlap_end - overlap_start).total_seconds(),
                 )
+
+                request_rate = (
+                    round(
+                        record["request_count"] / overlap_seconds,
+                        2,
+                    )
+                    if overlap_seconds > 0
+                    else None
+                )
+
             else:
+                # Preserve existing behaviour for requests
+                # without registered experiment lifecycle data.
+                safe_interval = max(interval_seconds, 0.001)
                 overlap_seconds = safe_interval
+
+                request_rate = round(
+                    record["request_count"] / safe_interval,
+                    2,
+                )
 
             latencies = record["latencies"]
             sorted_latencies = sorted(latencies)
 
-            p95_index = max(
-                0,
-                int(len(sorted_latencies) * 0.95 + 0.999999) - 1,
-            )
+            if latencies:
+                p95_index = max(
+                    0,
+                    int(len(sorted_latencies) * 0.95 + 0.999999) - 1,
+                )
 
-            average_latency = (
-                sum(latencies) / len(latencies)
-                if latencies else 0.0
-            )
+                average_latency = sum(latencies) / len(latencies)
+                p95_latency = sorted_latencies[p95_index]
 
-            p95_latency = (
-                sorted_latencies[p95_index]
-                if sorted_latencies else 0.0
-            )
+            else:
+                average_latency = 0.0
+                p95_latency = 0.0
 
             first_request_at = record["first_request_at"]
             last_request_at = record["last_request_at"]
@@ -168,9 +188,7 @@ class MonitoringService:
                 "experiment_id": experiment_id,
                 "scenario": scenario,
                 "request_count": request_count,
-                "request_rate": round(
-                    request_count / max(overlap_seconds, 0.001), 2
-                ),
+                "request_rate": request_rate,
                 "observed_request_span_seconds": round(
                     observed_request_span, 4
                 ),
@@ -190,6 +208,19 @@ class MonitoringService:
                 "memory_utilisation": psutil.virtual_memory().percent,
                 "active_instances": None,
             })
+
+        # Remove completed experiments only after their buffered
+        # requests have been collected.
+        with self.lock:
+            for key, experiment in list(self.experiments.items()):
+                end_time = experiment["end_time"]
+
+                if (
+                    end_time is not None
+                    and end_time <= window_end
+                    and key not in self.requests
+                ):
+                    del self.experiments[key]
 
         return metrics_records
 
