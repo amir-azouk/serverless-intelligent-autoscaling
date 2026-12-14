@@ -87,7 +87,7 @@ def test_completed_experiment_is_removed_after_metrics_collection():
     assert records[0]["avg_latency_ms"] == 50.0
 
     assert ("experiment-001", "constant") not in service.experiments
-    
+
 def test_request_rate_uses_experiment_overlap_duration(monkeypatch):
     service = MonitoringService()
 
@@ -159,3 +159,33 @@ def test_request_rate_uses_full_experiment_overlap(monkeypatch):
     assert len(records) == 1
     assert records[0]["request_rate"] == 2.0
 
+
+def test_cpu_and_memory_utilisation_are_stored_as_fractions(monkeypatch):
+    service = MonitoringService()
+
+    # Simulate CPU usage of 75% and memory usage of 60%.
+    monkeypatch.setattr(
+        "app.services.monitoring.psutil.cpu_percent",
+        lambda interval=None: 75.0,
+    )
+
+    monkeypatch.setattr(
+        "app.services.monitoring.psutil.virtual_memory",
+        lambda: type("Memory", (), {"percent": 60.0})(),
+    )
+
+    # Record a request so that a metrics record is generated.
+    service.record_request(
+        latency_ms=50.0,
+        status_code=200,
+        experiment_id="experiment-004",
+        scenario="constant",
+    )
+
+    records = service.collect_metrics(interval_seconds=5.0)
+
+    assert len(records) == 1
+    assert records[0]["cpu_utilisation"] == 0.75
+    assert records[0]["memory_utilisation"] == 0.60
+    assert 0 <= records[0]["cpu_utilisation"] <= 1
+    assert 0 <= records[0]["memory_utilisation"] <= 1

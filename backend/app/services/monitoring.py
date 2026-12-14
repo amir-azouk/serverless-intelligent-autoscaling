@@ -204,8 +204,8 @@ class MonitoringService:
                 "error_rate": round(
                     record["error_count"] / request_count, 4
                 ) if request_count else 0.0,
-                "cpu_utilisation": psutil.cpu_percent(interval=None),
-                "memory_utilisation": psutil.virtual_memory().percent,
+                "cpu_utilisation": round(psutil.cpu_percent(interval=None) / 100, 4),
+                "memory_utilisation": round(psutil.virtual_memory().percent / 100, 4),
                 "active_instances": None,
             })
 
