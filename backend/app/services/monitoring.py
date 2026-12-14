@@ -1,3 +1,4 @@
+
 import threading
 from datetime import datetime, timezone
 
@@ -18,6 +19,8 @@ class MonitoringService:
     ):
         """Record a request against its experiment and scenario."""
 
+        request_timestamp = datetime.now(timezone.utc)
+
         key = (experiment_id, scenario)
 
         with self.lock:
@@ -26,11 +29,14 @@ class MonitoringService:
                     "request_count": 0,
                     "error_count": 0,
                     "latencies": [],
+                    "first_request_at": request_timestamp,
+                    "last_request_at": request_timestamp,
                 }
 
             record = self.requests[key]
             record["request_count"] += 1
             record["latencies"].append(latency_ms)
+            record["last_request_at"] = request_timestamp
 
             if status_code >= 400:
                 record["error_count"] += 1
@@ -65,6 +71,19 @@ class MonitoringService:
                 average_latency = 0.0
                 p95_latency = 0.0
 
+            first_request_at = record["first_request_at"]
+            last_request_at = record["last_request_at"]
+
+            observed_request_span = (
+                last_request_at - first_request_at
+            ).total_seconds()
+
+            observed_request_rate = (
+                record["request_count"] / observed_request_span
+                if observed_request_span > 0
+                else None
+            )
+
             request_count = record["request_count"]
 
             metrics_records.append({
@@ -77,6 +96,16 @@ class MonitoringService:
                 "request_rate": round(
                     request_count / safe_interval, 2
                 ),
+                "observed_request_span_seconds": round(
+                    observed_request_span, 4
+                ),
+                "observed_request_rate": (
+                    round(observed_request_rate, 2)
+                    if observed_request_rate is not None
+                    else None
+                ),
+                "first_request_at": first_request_at.isoformat(),
+                "last_request_at": last_request_at.isoformat(),
                 "avg_latency_ms": round(average_latency, 2),
                 "p95_latency_ms": round(p95_latency, 2),
                 "error_rate": round(
