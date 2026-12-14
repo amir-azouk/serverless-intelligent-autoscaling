@@ -1,0 +1,7 @@
+*
+!controller/**
+!workload/scenarios.py
+!infrastructure/scripts/feed_scenario_metrics.py
+controller/examples
+**/__pycache__
+**/*.pyc

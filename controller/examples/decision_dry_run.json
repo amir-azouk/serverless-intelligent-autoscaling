@@ -1,0 +1,19 @@
+{
+  "schema_version": "1.0",
+  "timestamp": "2026-12-09T14:00:02Z",
+  "predicted_request_rate": 85.5,
+  "scaling_recommendation": "scale_up",
+  "reason": "Predicted 85.5 RPS needs 2.4 instances at concurrency 80 and 70% target utilisation; current min is 1",
+  "minimum_instances_target": 3,
+  "decision_id": "dec-20261209T140002Z-predictive",
+  "strategy": "predictive",
+  "service": "intelligent-autoscaling-api",
+  "observed_request_rate": 61.2,
+  "metrics_source": "simulated_workload",
+  "required_instances": 2.4,
+  "current_config": {"min_instances": 1, "max_instances": 10, "max_concurrency": 80},
+  "target_config":  {"min_instances": 3, "max_instances": 10, "max_concurrency": 80},
+  "blocked_by": ["dry_run"],
+  "estimated_hourly_cost_usd": null,
+  "apply": {"status": "not_attempted", "operation_name": null, "confirmed_at": null, "error": null}
+}

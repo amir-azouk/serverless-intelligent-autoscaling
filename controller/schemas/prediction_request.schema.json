@@ -1,0 +1,240 @@
+{
+  "$defs": {
+    "MetricsSnapshot": {
+      "additionalProperties": false,
+      "description": "Observed conditions over one collection interval.\n\nField names match the team's shared workload dataset (Member 1, Amir):\ntimestamp, request_count, request_rate, avg_latency_ms, p95_latency_ms,\nerror_rate, cpu_utilisation, memory_utilisation, active_instances.\n\nTwo additions: `source` (mandatory) so real Cloud Run evidence is never\nconfused with simulated or local measurements, and `interval_seconds` so a\nrequest_count can be turned into a rate. Fields a source cannot measure are\nnull rather than invented (e.g. a local run has no Cloud Run instance count).",
+      "properties": {
+        "schema_version": {
+          "default": "1.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/MetricsSource"
+        },
+        "service": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Service"
+        },
+        "experiment_id": {
+          "anyOf": [
+            {
+              "maxLength": 100,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Groups rows from one experiment run.",
+          "title": "Experiment Id"
+        },
+        "scenario": {
+          "anyOf": [
+            {
+              "maxLength": 50,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Workload scenario, e.g. spike, bursty.",
+          "title": "Scenario"
+        },
+        "timestamp": {
+          "description": "End of the collection interval (UTC).",
+          "format": "date-time",
+          "title": "Timestamp",
+          "type": "string"
+        },
+        "interval_seconds": {
+          "description": "Measured window length. Amir's backend reports the actual elapsed time, e.g. 5.01.",
+          "exclusiveMinimum": 0,
+          "maximum": 3600,
+          "title": "Interval Seconds",
+          "type": "number"
+        },
+        "request_count": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Requests in the interval.",
+          "title": "Request Count"
+        },
+        "request_rate": {
+          "description": "Requests per second over the interval.",
+          "minimum": 0,
+          "title": "Request Rate",
+          "type": "number"
+        },
+        "avg_latency_ms": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Avg Latency Ms"
+        },
+        "p95_latency_ms": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "P95 Latency Ms"
+        },
+        "error_rate": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Proportion of failed requests.",
+          "title": "Error Rate"
+        },
+        "cpu_utilisation": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Fraction 0-1 (agreed 14 Dec; psutil percent / 100).",
+          "title": "Cpu Utilisation"
+        },
+        "memory_utilisation": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Fraction 0-1 (agreed 14 Dec; psutil percent / 100).",
+          "title": "Memory Utilisation"
+        },
+        "active_instances": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Active Instances"
+        },
+        "idle_instances": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Cloud Run only: warm instances not serving (cost of min-instances).",
+          "title": "Idle Instances"
+        }
+      },
+      "required": [
+        "source",
+        "timestamp",
+        "interval_seconds",
+        "request_rate"
+      ],
+      "title": "MetricsSnapshot",
+      "type": "object"
+    },
+    "MetricsSource": {
+      "enum": [
+        "cloud_monitoring",
+        "simulated_workload"
+      ],
+      "title": "MetricsSource",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Body of POST /api/v1/predictions (controller -> Endri's prediction API).\n\nAgreed with Endri: every 5 s the controller sends the latest 12 five-second\nobservations (one minute of history), oldest first, and receives a\nPredictionInput. All rows must share one source and one interval: 5 s\nsimulated rows and 60 s Cloud Monitoring rows mean different things and\nmust never be mixed in one model input.",
+  "properties": {
+    "schema_version": {
+      "default": "1.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "service": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Service"
+    },
+    "observations": {
+      "items": {
+        "$ref": "#/$defs/MetricsSnapshot"
+      },
+      "maxItems": 720,
+      "minItems": 1,
+      "title": "Observations",
+      "type": "array"
+    }
+  },
+  "required": [
+    "observations"
+  ],
+  "title": "PredictionRequest",
+  "type": "object"
+}
