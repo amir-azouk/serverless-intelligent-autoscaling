@@ -10,12 +10,14 @@ METRICS_DIRECTORY = PROJECT_ROOT / "ml" / "data" / "raw"
 METRICS_DIRECTORY.mkdir(parents=True, exist_ok=True)
 
 # Keep the original dataset unchanged.
-METRICS_FILE = METRICS_DIRECTORY / "workload_metrics_v2.csv"
+METRICS_FILE = METRICS_DIRECTORY / "workload_metrics_v3.csv"
 
 FIELDNAMES = [
     "timestamp",
     "interval_seconds",
     "source",
+    "experiment_id",
+    "scenario",
     "request_count",
     "request_rate",
     "avg_latency_ms",

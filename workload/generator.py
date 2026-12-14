@@ -4,6 +4,7 @@ import json
 import math
 import statistics
 import time
+import uuid
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -11,7 +12,11 @@ from urllib.request import Request, urlopen
 from scenarios import SUPPORTED_SCENARIOS, get_request_rate
 
 
-def send_order(url: str) -> tuple[bool, float, int | None]:
+def send_order(
+    url: str,
+    experiment_id: str,
+    scenario: str,
+) -> tuple[bool, float, int | None]:
     """Send one simulated order and measure its response time."""
 
     payload = {
@@ -22,7 +27,11 @@ def send_order(url: str) -> tuple[bool, float, int | None]:
     request = Request(
         url=url,
         data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
+        headers={
+            "Content-Type": "application/json",
+            "X-Experiment-ID": experiment_id,
+            "X-Scenario": scenario,
+        },        
         method="POST",
     )
 
@@ -51,6 +60,7 @@ def run_workload(args):
     """Generate requests according to the selected traffic scenario."""
 
     url = args.url.rstrip("/") + "/orders"
+    experiment_id = str(uuid.uuid4())
 
     futures = []
     start_time = time.monotonic()
@@ -92,7 +102,12 @@ def run_workload(args):
                     time.sleep(delay)
 
                 futures.append(
-                    executor.submit(send_order, url)
+                    executor.submit(
+                        send_order,
+                        url,
+                        experiment_id,
+                        args.scenario,
+                    )
                 )
 
         results = [future.result() for future in as_completed(futures)]
@@ -110,6 +125,7 @@ def run_workload(args):
     print(f"Successful requests: {successful}")
     print(f"Failed requests: {failed}")
     print(f"Actual average throughput: {len(results) / total_time:.2f} requests/sec")
+    print(f"Experiment ID: {experiment_id}")
 
     if latencies:
         sorted_latencies = sorted(latencies)

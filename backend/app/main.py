@@ -28,14 +28,14 @@ async def collect_metrics_periodically():
         last_collection_time = current_time
 
         try:
-            metrics = monitoring_service.collect_metrics(
+            metrics_records = monitoring_service.collect_metrics(
                 interval_seconds=actual_interval,
                 source="simulated_workload",
             )
 
-            save_metrics(metrics)
-
-            logger.info("Workload metrics collected: %s", metrics)
+            for metrics in metrics_records:
+                save_metrics(metrics)
+                logger.info("Workload metrics collected: %s", metrics)
 
         except Exception:
             logger.exception("Failed to collect workload metrics")
@@ -80,9 +80,14 @@ async def collect_request_metrics(request: Request, call_next):
         if request.method == "POST" and request.url.path == "/orders":
             latency_ms = (time.perf_counter() - start_time) * 1000
 
+            experiment_id = request.headers.get("X-Experiment-ID")
+            scenario = request.headers.get("X-Scenario")
+
             monitoring_service.record_request(
                 latency_ms=latency_ms,
                 status_code=status_code,
+                experiment_id=experiment_id,
+                scenario=scenario,
             )
 
 
