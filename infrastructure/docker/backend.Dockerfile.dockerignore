@@ -1,0 +1,6 @@
+# Only the backend application is sent to the Docker build.
+*
+!backend/requirements.txt
+!backend/app/**
+**/__pycache__
+**/*.pyc

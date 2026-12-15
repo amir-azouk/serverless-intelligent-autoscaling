@@ -1,0 +1,57 @@
+# Local stack for Member 3's step 4: backend + MOCK predictions + controller (dry run)
+# + a feeder that posts synthetic 5 s metrics (plumbing test, not experimental data).
+# Run from the repository root:
+#   CAPACITY_PER_INSTANCE_RPS=<measured> docker compose -f infrastructure/docker/docker-compose.yml up --build
+# Nothing here talks to Google Cloud.
+name: autoscaling-local
+
+services:
+  backend:
+    build:
+      context: ../..
+      dockerfile: infrastructure/docker/backend.Dockerfile
+    image: intelligent-autoscaling-api:local
+    # Agreed ports (14 Dec): backend 8000, controller 8001, mock predictions 8002,
+    # real prediction service 8003. Inside containers everything listens on
+    # $PORT=8080, as Cloud Run requires.
+    ports: ["8000:8080"]
+    # Same shape we plan for Cloud Run (1 vCPU, 512 MiB) so local numbers are comparable.
+    cpus: 1.0
+    mem_limit: 512m
+
+  mock-predictions:
+    build:
+      context: ../..
+      dockerfile: infrastructure/docker/controller.Dockerfile
+    image: autoscaling-controller:local
+    command: ["sh", "-c", "exec uvicorn controller.mock_predictions:app --host 0.0.0.0 --port 8080"]
+    environment:
+      MOCK_MODE: ${MOCK_MODE:-naive}
+      SCENARIO: ${SCENARIO:-spike}
+      DURATION: ${DURATION:-300}
+      BASE_RATE: ${BASE_RATE:-5}
+      PEAK_RATE: ${PEAK_RATE:-60}
+    ports: ["8002:8080"]
+
+  controller:
+    image: autoscaling-controller:local
+    depends_on: [mock-predictions]
+    environment:
+      STRATEGY: ${STRATEGY:-predictive}
+      DRY_RUN: "true"
+      PREDICTION_URL: http://mock-predictions:8080/api/v1/predictions
+      POLL_INTERVAL_S: "5"
+      CAPACITY_PER_INSTANCE_RPS: ${CAPACITY_PER_INSTANCE_RPS:?measure it first, see STEP4 guide}
+      MAX_INSTANCES: "10"
+      DECISION_LOG_PATH: /srv/results/decisions_${STRATEGY:-predictive}.jsonl
+    volumes:
+      - ../../results:/srv/results
+    ports: ["8001:8080"]
+
+  metrics-feeder:
+    image: autoscaling-controller:local
+    depends_on: [controller]
+    command: ["python", "infrastructure/scripts/feed_scenario_metrics.py",
+              "--controller", "http://controller:8080",
+              "--scenario", "${SCENARIO:-spike}", "--duration", "${DURATION:-300}",
+              "--base-rate", "${BASE_RATE:-5}", "--peak-rate", "${PEAK_RATE:-60}"]

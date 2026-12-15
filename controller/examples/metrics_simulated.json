@@ -1,0 +1,18 @@
+{
+  "schema_version": "1.0",
+  "source": "simulated_workload",
+  "service": "intelligent-autoscaling-api",
+  "experiment_id": "exp-2026-12-09-spike-predictive",
+  "scenario": "spike",
+  "timestamp": "2026-12-09T14:00:00Z",
+  "interval_seconds": 5.01,
+  "request_count": 3672,
+  "request_rate": 61.2,
+  "avg_latency_ms": 120.0,
+  "p95_latency_ms": 340.0,
+  "error_rate": 0.0,
+  "cpu_utilisation": null,
+  "memory_utilisation": null,
+  "active_instances": null,
+  "idle_instances": null
+}
