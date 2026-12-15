@@ -87,7 +87,7 @@ def test_completed_experiment_is_removed_after_metrics_collection():
     assert records[0]["avg_latency_ms"] == 50.0
 
     assert ("experiment-001", "constant") not in service.experiments
-    
+
 def test_request_rate_uses_experiment_overlap_duration(monkeypatch):
     service = MonitoringService()
 

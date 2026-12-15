@@ -4,7 +4,8 @@ import logging
 import time
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
+from pydantic import BaseModel
 
 from app.routes.orders import router as orders_router
 from app.services.monitoring import monitoring_service
@@ -13,6 +14,11 @@ from app.services.metrics_storage import save_metrics
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
+
+
+class ExperimentRequest(BaseModel):
+    experiment_id: str
+    scenario: str
 
 
 async def collect_metrics_periodically():
@@ -89,6 +95,66 @@ async def collect_request_metrics(request: Request, call_next):
                 experiment_id=experiment_id,
                 scenario=scenario,
             )
+
+
+@app.post("/experiments/start")
+def start_experiment(experiment: ExperimentRequest):
+    """Register the start of a workload experiment."""
+
+    try:
+        start_time = monitoring_service.start_experiment(
+            experiment_id=experiment.experiment_id,
+            scenario=experiment.scenario,
+        )
+
+        logger.info(
+            "Experiment started: %s (%s)",
+            experiment.experiment_id,
+            experiment.scenario,
+        )
+
+        return {
+            "message": "Experiment started successfully",
+            "experiment_id": experiment.experiment_id,
+            "scenario": experiment.scenario,
+            "start_time": start_time.isoformat(),
+        }
+
+    except ValueError as error:
+        raise HTTPException(
+            status_code=400,
+            detail=str(error),
+        ) from error
+
+
+@app.post("/experiments/end")
+def end_experiment(experiment: ExperimentRequest):
+    """Register the completion of a workload experiment."""
+
+    try:
+        end_time = monitoring_service.end_experiment(
+            experiment_id=experiment.experiment_id,
+            scenario=experiment.scenario,
+        )
+
+        logger.info(
+            "Experiment ended: %s (%s)",
+            experiment.experiment_id,
+            experiment.scenario,
+        )
+
+        return {
+            "message": "Experiment ended successfully",
+            "experiment_id": experiment.experiment_id,
+            "scenario": experiment.scenario,
+            "end_time": end_time.isoformat(),
+        }
+
+    except ValueError as error:
+        raise HTTPException(
+            status_code=400,
+            detail=str(error),
+        ) from error
 
 
 @app.get("/")
