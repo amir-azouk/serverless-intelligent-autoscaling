@@ -68,6 +68,8 @@ class Controller:
         self.decisions: deque[ScalingDecision] = deque(maxlen=1000)
         # Model input window: only rows matching the agreed source and interval.
         self.window: deque[MetricsSnapshot] = deque(maxlen=settings.prediction_window)
+        self.rows_received = 0
+        self.rows_ignored = 0  # null request_rate or another experiment
         self._lock = threading.Lock()
         self._log_path = Path(settings.decision_log_path) if settings.decision_log_path else None
 
@@ -80,8 +82,19 @@ class Controller:
                 return self._decide()
             return None
 
+    def _usable(self, metrics: MetricsSnapshot) -> bool:
+        """A row drives decisions only if it has a rate and belongs to the tracked experiment."""
+        if metrics.request_rate is None:
+            return False
+        wanted = self.settings.experiment_id
+        return wanted is None or metrics.experiment_id == wanted
+
     def on_metrics(self, metrics: MetricsSnapshot) -> Optional[ScalingDecision]:
         with self._lock:
+            self.rows_received += 1
+            if not self._usable(metrics):
+                self.rows_ignored += 1
+                return None
             self.latest_metrics = metrics
             if (metrics.source.value == self.settings.prediction_input_source
                     and abs(metrics.interval_seconds - self.settings.prediction_input_interval_s) <= 0.5
@@ -143,6 +156,8 @@ class Controller:
                 "dry_run": self.settings.dry_run,
                 "decisions": len(self.decisions),
                 "prediction_window": f"{len(self.window)}/{self.settings.prediction_window}",
+                "metrics_rows_received": self.rows_received,
+                "metrics_rows_ignored": self.rows_ignored,
                 "config_changes": self.state.changes_applied,
                 "direction_reversals": self.state.direction_reversals,
                 "current_config": self.current.model_dump(),

@@ -61,6 +61,15 @@ Additions (agreed 14 Dec; the controller accepts all 17 fields of `workload_metr
 | `observed_request_rate` | float ≥ 0 | no | v4: `request_count` / observed span; null if span is 0 |
 | `first_request_at`, `last_request_at` | UTC timestamp | no | v4: first/last request in the window |
 
+How the controller treats special rows:
+- **Zero-request windows** (`request_count = 0`, `request_rate = 0.0`, first/last request and
+  observed span/rate `null`, latencies `null` or `0.0`): accepted and used. They keep the 12-row
+  prediction window continuous, and the threshold baseline sees them as 0 % utilisation.
+- **`request_rate = null`** (Amir's monitoring reports this when an experiment didn't overlap the
+  window): stored and counted in `/stats`, but never used for a decision or the prediction window.
+- **Several experiments at once:** set `EXPERIMENT_ID` on the controller to use only that
+  experiment's rows. Others are ignored and counted.
+
 Rules enforced by the controller (rejected with HTTP 422 otherwise):
 - `timestamp` must be **UTC with an explicit offset** (`Z` or `+00:00`). Naive or non-UTC times are rejected.
 - CPU/memory must be fractions. A percent value like `23.7` is rejected, not silently misread.
@@ -114,10 +123,14 @@ Rules enforced in code:
 - **Cloud:** Cloud Run, `europe-west2`, backend service `intelligent-autoscaling-api`. GCP project,
   billing and budget agreed before any resource is created.
 - **Git:** feature branches and pull requests into `main`.
+- **Python:** 3.13 for Docker images and deployment; newer local versions are fine if compatible.
 
 ## Open items
 1. **Amir:** update `monitoring.py` to emit fractions (percent / 100) and add `experiment_id` /
    `scenario`; generator-side 5 s aggregation.
 2. **Endri:** separate prediction service on port 8003 implementing section 1.
-3. **Group:** GCP project, billing account and budget figure (the cost cap currently assumes
+3. **Amir:** who sends the rows to the controller's `POST /metrics`? Suggestion: after
+   `save_metrics`, the backend (or the generator) also POSTs each row to `CONTROLLER_URL`
+   (`http://127.0.0.1:8001/metrics`) when that variable is set.
+4. **Group:** GCP project, billing account and budget figure (the cost cap currently assumes
    $10 over 100 experiment hours as a placeholder).

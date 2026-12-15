@@ -40,6 +40,7 @@ class Settings:
     prediction_window: int
     prediction_input_interval_s: int
     prediction_input_source: str
+    experiment_id: Optional[str]
     initial_min_instances: int
     max_instances: int
     max_concurrency: int
@@ -63,6 +64,9 @@ class Settings:
             prediction_window=int(_env("PREDICTION_WINDOW", "12")),
             prediction_input_interval_s=int(_env("PREDICTION_INPUT_INTERVAL_S", "5")),
             prediction_input_source=_env("PREDICTION_INPUT_SOURCE", "simulated_workload"),
+            # If set, only metrics rows from this experiment are used (Amir's monitoring
+            # emits one row per experiment per window).
+            experiment_id=_env("EXPERIMENT_ID"),
             initial_min_instances=int(_env("INITIAL_MIN_INSTANCES", "0")),
             max_instances=int(_env("MAX_INSTANCES", "10")),
             max_concurrency=int(_env("MAX_CONCURRENCY", "80")),

@@ -88,10 +88,17 @@
       "title": "Request Count"
     },
     "request_rate": {
-      "description": "Requests per second over the interval.",
-      "minimum": 0,
-      "title": "Request Rate",
-      "type": "number"
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Requests per second over the interval (or over the experiment's overlap with it). Required, but may be null: Amir's monitoring.py reports null when an experiment did not overlap the window. Rows with a null rate are stored but never used for decisions.",
+      "title": "Request Rate"
     },
     "observed_request_span_seconds": {
       "anyOf": [

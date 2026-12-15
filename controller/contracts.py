@@ -116,7 +116,11 @@ class MetricsSnapshot(_Strict):
         description="Measured window length. Amir's backend reports the actual elapsed time, e.g. 5.01.")
 
     request_count: Optional[int] = Field(default=None, ge=0, description="Requests in the interval.")
-    request_rate: float = Field(ge=0, description="Requests per second over the interval.")
+    request_rate: Optional[float] = Field(
+        ge=0,
+        description="Requests per second over the interval (or over the experiment's overlap with it). "
+        "Required, but may be null: Amir's monitoring.py reports null when an experiment did not "
+        "overlap the window. Rows with a null rate are stored but never used for decisions.")
     # Extra fields in Amir's workload_metrics_v4 rows (backend/app/services/monitoring.py).
     # Accepted and kept for evaluation; the controller's decisions use request_rate.
     observed_request_span_seconds: Optional[float] = Field(

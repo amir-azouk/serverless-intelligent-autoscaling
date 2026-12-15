@@ -29,7 +29,7 @@ def settings(**kw):
         service_name="intelligent-autoscaling-api", strategy=Strategy.PREDICTIVE,
         capacity_per_instance_rps=20, prediction_url=None, poll_interval_s=5,
         prediction_window=12, prediction_input_interval_s=5,
-        prediction_input_source="simulated_workload",
+        prediction_input_source="simulated_workload", experiment_id=None,
         initial_min_instances=0, max_instances=10, max_concurrency=80, dry_run=True,
         decision_log_path=None, budget_usd=10, planned_hours=100, vcpu=1, memory_gib=0.5,
     )
@@ -328,3 +328,57 @@ def test_amir_v4_row_with_all_17_fields_accepted(clock):
 def test_amir_v4_row_with_percent_cpu_still_rejected(clock):
     with client_for(settings(), clock) as c:
         assert c.post("/metrics", json=amir_v4_row(T0, cpu=23.7, mem=86.0)).status_code == 422
+
+
+# --- zero-request windows, null rates and experiment filtering (requested by Amir, 15 Dec) ---
+
+def zero_row(at, **override):
+    """A window with no requests during an active experiment (Amir's planned rows)."""
+    row = amir_v4_row(at) | {
+        "request_count": 0, "request_rate": 0.0,
+        "observed_request_span_seconds": None, "observed_request_rate": None,
+        "first_request_at": None, "last_request_at": None,
+        "avg_latency_ms": None, "p95_latency_ms": None, "error_rate": 0.0,
+    }
+    return row | override
+
+
+@pytest.mark.parametrize("latency", [None, 0.0])
+def test_zero_request_row_accepted_and_counts_in_window(clock, latency):
+    ctrl = Controller(settings(), clock=clock)
+    with TestClient(create_app(ctrl)) as c:
+        for i in range(12):
+            at = T0 + timedelta(seconds=5 * i)
+            row = zero_row(at, avg_latency_ms=latency, p95_latency_ms=latency) if i % 2 else amir_v4_row(at)
+            assert c.post("/metrics", json=row).status_code == 200
+        req = ctrl.prediction_request()
+    assert req is not None
+    assert [o.request_rate for o in req.observations].count(0.0) == 6  # gaps are explicit zeros
+
+
+def test_threshold_scales_down_on_zero_request_windows(clock):
+    with client_for(settings(strategy=Strategy.THRESHOLD, initial_min_instances=2), clock) as c:
+        d = c.post("/metrics", json=zero_row(T0)).json()
+    assert d["scaling_recommendation"] == "scale_down"
+    assert d["observed_request_rate"] == 0.0
+
+
+def test_null_rate_row_is_stored_but_never_drives_a_decision(clock):
+    ctrl = Controller(settings(strategy=Strategy.THRESHOLD, initial_min_instances=1), clock=clock)
+    with TestClient(create_app(ctrl)) as c:
+        r = c.post("/metrics", json=amir_v4_row(T0) | {"request_rate": None})
+        assert r.status_code == 200 and r.json() is None
+        stats = c.get("/stats").json()
+    assert stats["metrics_rows_ignored"] == 1
+    assert stats["decisions"] == 0
+    assert ctrl.prediction_request() is None
+
+
+def test_experiment_filter_ignores_other_experiments(clock):
+    mine = "6f1c2b9e-0d7a-4c55-9a51-2f3e8a1b7c40"
+    ctrl = Controller(settings(experiment_id=mine), clock=clock)
+    with TestClient(create_app(ctrl)) as c:
+        c.post("/metrics", json=amir_v4_row(T0) | {"experiment_id": "someone-else"})
+        c.post("/metrics", json=amir_v4_row(T0 + timedelta(seconds=5)))
+    assert len(ctrl.window) == 1
+    assert ctrl.window[0].experiment_id == mine

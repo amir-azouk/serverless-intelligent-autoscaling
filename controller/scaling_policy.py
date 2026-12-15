@@ -183,6 +183,8 @@ def threshold_policy(
     simulated runs and Cloud Run, and it is the same signal the predictive
     policy uses, so the comparison isolates predicting vs reacting.
     """
+    if metrics.request_rate is None:
+        raise ValueError("threshold policy needs a request_rate (the service skips null-rate rows)")
     serving = metrics.active_instances or max(current.min_instances, 1)
     utilisation = metrics.request_rate / (serving * cfg.capacity_per_instance_rps)
     down_threshold = cfg.target_utilisation * cfg.scale_down_ratio
