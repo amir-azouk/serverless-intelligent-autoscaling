@@ -1,21 +1,12 @@
-"""MOCK prediction API for local testing before Endri's models are ready.
+"""Fake prediction API for testing until Endri's models are ready.
 
-Implements Endri's agreed interface, POST /api/v1/predictions: it receives the
-last 12 five-second observations and returns MLP / LSTM / CNN / consensus
-predictions. It is NOT a model. Two modes (MOCK_MODE):
+Same endpoint as Endri's: POST /api/v1/predictions. It is not a real model.
+- naive (default): predicts the average of the recent traffic.
+- oracle: reads the future from Amir's scenario (a "perfect" prediction).
 
-* naive  (default) - persistence forecast: the mean request_rate of the
-  observations it was sent. A classic, honest baseline that cannot see spikes
-  coming.
-* oracle - "cheats" by reading the future from Amir's workload scenario
-  (SCENARIO, DURATION, BASE_RATE, PEAK_RATE). An upper bound on what perfect
-  prediction could achieve, useful for testing the pipeline.
+Results are labelled "mock-naive" or "mock-oracle" so they're never mistaken for real ML.
 
-Each fake expert gets a fixed bias so the uncertainty margin has something to
-work with. Every response carries model_version "mock-naive" or "mock-oracle",
-so results produced with it are never presented as ML results.
-
-Run:  MOCK_MODE=oracle SCENARIO=spike uvicorn controller.mock_predictions:app --port 8002
+Run: MOCK_MODE=oracle SCENARIO=spike uvicorn controller.mock_predictions:app --port 8002
 """
 
 from __future__ import annotations
@@ -30,14 +21,14 @@ from controller.contracts import PredictionInput, PredictionRequest
 from workload.scenarios import get_request_rate
 
 HORIZON_S = 60
-# Fixed relative errors for the three fake experts: MLP low, LSTM high, CNN close.
+# Make the three fake models slightly different from each other.
 EXPERT_BIAS = {"mlp": -0.08, "lstm": 0.06, "cnn": 0.02}
 WEIGHTS = {"mlp": 0.3, "lstm": 0.4, "cnn": 0.3}
 
 
 def oracle_forecast(scenario: str, elapsed_s: float, duration_s: int,
                     base_rate: int, peak_rate: int) -> float:
-    """Average true rate over the next HORIZON_S seconds (scenario repeats after `duration_s`)."""
+    """Average real traffic over the next 60 s."""
     total = 0.0
     for k in range(HORIZON_S):
         t = (elapsed_s + k) % duration_s

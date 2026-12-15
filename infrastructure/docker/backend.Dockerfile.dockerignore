@@ -1,4 +1,4 @@
-# Only the backend application is sent to the Docker build.
+# Only copy the backend into the image.
 *
 !backend/requirements.txt
 !backend/app/**

@@ -1,5 +1,5 @@
-# Container image for the Member 3 autoscaling controller.
-# Build from the repository root:
+# Docker image for the autoscaling controller.
+# Build from the repo root:
 #   docker build -f infrastructure/docker/controller.Dockerfile -t autoscaling-controller:local .
 FROM python:3.13-slim
 
@@ -14,7 +14,7 @@ COPY controller/requirements.txt /tmp/requirements.txt
 RUN pip install -r /tmp/requirements.txt && rm /tmp/requirements.txt
 
 COPY controller ./controller
-# Only needed by the local mock prediction server and metrics feeder.
+# Needed by the mock prediction API and the test feeder.
 COPY workload/scenarios.py ./workload/scenarios.py
 COPY infrastructure/scripts/feed_scenario_metrics.py ./infrastructure/scripts/feed_scenario_metrics.py
 
@@ -24,6 +24,5 @@ USER appuser
 ENV PORT=8080
 EXPOSE 8080
 
-# Exactly one process: the controller keeps its cooldown state in memory, so it
-# must never run as two copies at once (see step 6: max-instances=1 on Cloud Run).
+# Run only one copy, because the controller keeps its state in memory.
 CMD exec uvicorn controller.service:app --host 0.0.0.0 --port "${PORT}"

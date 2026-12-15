@@ -1,15 +1,10 @@
-"""PLUMBING TEST ONLY: post synthetic 5-second metrics rows to the controller.
+"""Test only: send fake metrics rows to the controller every 5 s.
 
-Until Amir's monitoring pipeline posts real measurements, this replays the
-*target* request rate of one of his workload scenarios as MetricsSnapshot rows
-(source=simulated_workload, interval_seconds=5) so the controller can fill its
-12-row window and call the prediction API. Only request_rate/request_count are
-filled; latency/CPU/memory stay null because nothing was measured.
+Used to check the pipeline works before Amir's real metrics are connected.
+Don't use its output as experiment results.
 
-Never use rows from this script as experimental results.
-
-  python infrastructure/scripts/feed_scenario_metrics.py --controller http://127.0.0.1:8001 \
-      --scenario spike --duration 300 --base-rate 5 --peak-rate 60
+Run:
+  python infrastructure/scripts/feed_scenario_metrics.py --scenario spike
 """
 
 from __future__ import annotations

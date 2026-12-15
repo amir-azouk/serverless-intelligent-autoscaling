@@ -2,6 +2,7 @@
   "$defs": {
     "ApplyResult": {
       "additionalProperties": false,
+      "description": "Whether the change was applied to Cloud Run.",
       "properties": {
         "status": {
           "$ref": "#/$defs/ApplyStatus"
@@ -16,7 +17,7 @@
             }
           ],
           "default": null,
-          "description": "Cloud Run LRO name, for audit.",
+          "description": "Cloud Run operation ID.",
           "title": "Operation Name"
         },
         "confirmed_at": {
@@ -30,7 +31,7 @@
             }
           ],
           "default": null,
-          "description": "Set only when the API confirms.",
+          "description": "Only set when Cloud Run confirms.",
           "title": "Confirmed At"
         },
         "error": {
@@ -63,7 +64,7 @@
       "type": "string"
     },
     "Guard": {
-      "description": "Why a recommendation was not applied (if it was not).",
+      "description": "Reason a scaling change was blocked.",
       "enum": [
         "cooldown",
         "anti_flapping",
@@ -94,7 +95,7 @@
     },
     "ServiceConfig": {
       "additionalProperties": false,
-      "description": "The Cloud Run settings the controller is allowed to change.",
+      "description": "Cloud Run settings the controller can change.",
       "properties": {
         "min_instances": {
           "minimum": 0,
@@ -131,7 +132,7 @@
     }
   },
   "additionalProperties": false,
-  "description": "One controller decision. The first five fields match the format in the\nbrief; the rest make the decision auditable and comparable across strategies.",
+  "description": "One decision made by the controller.",
   "properties": {
     "schema_version": {
       "default": "1.0",
@@ -154,7 +155,7 @@
         }
       ],
       "default": null,
-      "description": "Consensus RPS used. Null for the threshold strategy.",
+      "description": "Forecast used. Null for the threshold strategy.",
       "title": "Predicted Request Rate"
     },
     "scaling_recommendation": {
@@ -229,7 +230,7 @@
         }
       ],
       "default": null,
-      "description": "Raw capacity estimate before rounding and guards.",
+      "description": "Instances needed before rounding.",
       "title": "Required Instances"
     },
     "recommended_min_instances": {
@@ -243,7 +244,7 @@
         }
       ],
       "default": null,
-      "description": "What the policy asked for before cooldown / anti-flapping / cost guards. minimum_instances_target is what remains after the guards.",
+      "description": "What the policy wanted before the guards.",
       "title": "Recommended Min Instances"
     },
     "current_config": {

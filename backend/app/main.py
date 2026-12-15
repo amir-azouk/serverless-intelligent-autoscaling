@@ -10,10 +10,15 @@ from pydantic import BaseModel
 from app.routes.orders import router as orders_router
 from app.services.monitoring import monitoring_service
 from app.services.metrics_storage import save_metrics
+from app.services.controller_forwarder import forward_metrics
 
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
+
+
+# Keeps background forwarding tasks alive until they finish.
+_forwarding_tasks = set()
 
 
 class ExperimentRequest(BaseModel):
@@ -42,6 +47,12 @@ async def collect_metrics_periodically():
             for metrics in metrics_records:
                 save_metrics(metrics)
                 logger.info("Workload metrics collected: %s", metrics)
+
+            # Send the rows to the controller in the background (only if CONTROLLER_URL is set).
+            if metrics_records:
+                task = asyncio.create_task(asyncio.to_thread(forward_metrics, metrics_records))
+                _forwarding_tasks.add(task)
+                task.add_done_callback(_forwarding_tasks.discard)
 
         except Exception:
             logger.exception("Failed to collect workload metrics")

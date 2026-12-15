@@ -1,22 +1,11 @@
 """Cooldown and anti-flapping guards.
 
-Two separate problems:
+- Cooldown: wait a while after a change before making another one.
+- Anti-flapping: when scaling down, use the highest target from the last few
+  minutes, so a short dip in traffic doesn't remove instances too early.
 
-* Cooldown: after a configuration change, wait before the next one. Cloud Run
-  needs time to start instances, and Cloud Monitoring reports at 60 s
-  resolution. Deciding again sooner would react to data that does not yet show
-  the previous change.
-
-* Flapping: noisy load (e.g. Amir's "bursty" scenario alternates every 5 s)
-  makes the target bounce up and down. Each bounce is an Admin API call and
-  either a cold start or wasted idle cost. We use the Kubernetes HPA approach:
-  a scale-down may only go to the *highest* target recommended during the last
-  `scale_down_stabilisation_s` seconds, so a brief dip cannot pull capacity
-  away just before load returns.
-
-Both are asymmetric on purpose. Scaling up late costs latency and cold starts.
-Scaling down late costs a few minutes of idle instances at the idle rate, and
-Cloud Run keeps idle instances for up to 15 minutes anyway.
+Scaling up waits less than scaling down, because scaling up late hurts users
+while scaling down late only costs a little idle time.
 """
 
 from __future__ import annotations
@@ -29,19 +18,16 @@ from typing import Deque, Optional, Tuple
 
 @dataclass(frozen=True)
 class GuardConfig:
-    # Minimum time after any change before scaling UP again. 60 s matches the
-    # prediction horizon and Cloud Monitoring's 60 s resolution.
+    # Wait 60 s after a change before scaling up again (same as the forecast horizon).
     scale_up_cooldown_s: int = 60
 
-    # Minimum time after any change before scaling DOWN. 300 s = the default
-    # scale-down stabilisation window of the Kubernetes HPA.
+    # Wait 300 s after a change before scaling down (Kubernetes default).
     scale_down_cooldown_s: int = 300
 
-    # Window over which the highest recommendation is kept for scale-down.
+    # How far back to look for the highest target when scaling down.
     scale_down_stabilisation_s: int = 300
 
-    # A prediction older than this is ignored. 15 s = three of Endri's 5 s
-    # publish periods, so one or two late messages are tolerated.
+    # Ignore predictions older than 15 s (three 5 s updates).
     max_prediction_age_s: int = 15
 
     def __post_init__(self) -> None:
@@ -53,13 +39,13 @@ class GuardConfig:
 
 @dataclass
 class GuardState:
-    """Memory the controller keeps between decisions."""
+    """What the controller remembers between decisions."""
 
     last_change_at: Optional[datetime] = None
     last_direction: Optional[str] = None          # "up" or "down"
     recent_targets: Deque[Tuple[datetime, int]] = field(default_factory=deque)
-    direction_reversals: int = 0                  # evaluation metric: how often we flipped
-    changes_applied: int = 0                      # evaluation metric: config updates
+    direction_reversals: int = 0                  # how often we switched direction
+    changes_applied: int = 0                      # how many changes we made
 
     def remember_recommendation(self, now: datetime, target: int, window_s: int) -> None:
         self.recent_targets.append((now, target))
@@ -68,11 +54,11 @@ class GuardState:
             self.recent_targets.popleft()
 
     def stabilised_target(self) -> int:
-        """Highest target recommended inside the stabilisation window."""
+        """Highest recent target."""
         return max(t for _, t in self.recent_targets)
 
     def record_change(self, now: datetime, direction: str) -> None:
-        """Call only when the change is applied (or simulated in dry run)."""
+        """Call this only after a change is made (or simulated in dry run)."""
         if self.last_direction is not None and direction != self.last_direction:
             self.direction_reversals += 1
         self.last_change_at = now

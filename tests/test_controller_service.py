@@ -142,8 +142,7 @@ def test_dry_run_is_default_from_env(monkeypatch):
     assert Settings.from_env().dry_run is False
 
 
-# --- mock prediction server ---------------------------------------------------
-
+# Mock prediction server
 def test_mock_oracle_sees_spike_coming():
     # spike scenario, 300 s: peak between 120 s and 180 s.
     before = oracle_forecast("spike", 60, 300, 5, 60)    # window 60-119 s: no spike yet
@@ -159,8 +158,7 @@ def test_mock_prediction_is_labelled_and_valid():
     assert p.consensus_prediction == pytest.approx(50 * 1.006, abs=0.01)
 
 
-# --- prediction request window (Endri's POST /api/v1/predictions) -------------
-
+# Rows sent to Endri's prediction API
 from pydantic import ValidationError  # noqa: E402
 
 from controller.contracts import PredictionRequest  # noqa: E402
@@ -230,11 +228,9 @@ def test_mock_endpoint_naive_mode(monkeypatch):
     assert p["consensus_prediction"] == pytest.approx(15 * 1.006, abs=0.01)
 
 
-# --- metrics format agreed with Amir on 14 Dec -----------------------------------
-
+# Amir's metrics format
 def amir_row(at, rate=12.4, interval=5.01):
-    """The row format agreed on 14 Dec: float interval, fractions for CPU/memory,
-    experiment_id and scenario, UTC timestamps."""
+    """A metrics row in the agreed format."""
     return {
         "timestamp": at.isoformat(),
         "interval_seconds": interval,
@@ -264,7 +260,7 @@ def test_amir_backend_rows_are_accepted_and_fill_window(clock):
 
 
 def test_percent_utilisation_rejected(clock):
-    # 23.7 (percent) instead of 0.237 (fraction) must fail loudly, not be misread
+    # 23.7 (a percent) must be rejected; we expect 0.237
     with client_for(settings(), clock) as c:
         assert c.post("/metrics", json=amir_row(T0) | {"cpu_utilisation": 23.7}).status_code == 422
 
@@ -294,8 +290,7 @@ def test_experiment_id_and_scenario_kept(clock):
 
 
 def amir_v4_row(at, cpu=0.237, mem=0.86):
-    """All 17 fields Amir's workload_metrics_v4 rows contain (monitoring.py, 14 Dec),
-    with CPU/memory as the agreed fractions."""
+    """A row with all 17 of Amir's fields."""
     return {
         "timestamp": at.isoformat(),
         "interval_seconds": 5.0,
@@ -330,10 +325,9 @@ def test_amir_v4_row_with_percent_cpu_still_rejected(clock):
         assert c.post("/metrics", json=amir_v4_row(T0, cpu=23.7, mem=86.0)).status_code == 422
 
 
-# --- zero-request windows, null rates and experiment filtering (requested by Amir, 15 Dec) ---
-
+# Zero-request rows, null rates and experiment filter
 def zero_row(at, **override):
-    """A window with no requests during an active experiment (Amir's planned rows)."""
+    """A row with no requests."""
     row = amir_v4_row(at) | {
         "request_count": 0, "request_rate": 0.0,
         "observed_request_span_seconds": None, "observed_request_rate": None,
