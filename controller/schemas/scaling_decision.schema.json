@@ -1,0 +1,293 @@
+{
+  "$defs": {
+    "ApplyResult": {
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "$ref": "#/$defs/ApplyStatus"
+        },
+        "operation_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Cloud Run LRO name, for audit.",
+          "title": "Operation Name"
+        },
+        "confirmed_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Set only when the API confirms.",
+          "title": "Confirmed At"
+        },
+        "error": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Error"
+        }
+      },
+      "required": [
+        "status"
+      ],
+      "title": "ApplyResult",
+      "type": "object"
+    },
+    "ApplyStatus": {
+      "enum": [
+        "not_attempted",
+        "pending",
+        "succeeded",
+        "failed"
+      ],
+      "title": "ApplyStatus",
+      "type": "string"
+    },
+    "Guard": {
+      "description": "Why a recommendation was not applied (if it was not).",
+      "enum": [
+        "cooldown",
+        "anti_flapping",
+        "cost_cap",
+        "max_instances",
+        "stale_input",
+        "dry_run"
+      ],
+      "title": "Guard",
+      "type": "string"
+    },
+    "MetricsSource": {
+      "enum": [
+        "cloud_monitoring",
+        "simulated_workload"
+      ],
+      "title": "MetricsSource",
+      "type": "string"
+    },
+    "Recommendation": {
+      "enum": [
+        "scale_up",
+        "scale_down",
+        "hold"
+      ],
+      "title": "Recommendation",
+      "type": "string"
+    },
+    "ServiceConfig": {
+      "additionalProperties": false,
+      "description": "The Cloud Run settings the controller is allowed to change.",
+      "properties": {
+        "min_instances": {
+          "minimum": 0,
+          "title": "Min Instances",
+          "type": "integer"
+        },
+        "max_instances": {
+          "minimum": 1,
+          "title": "Max Instances",
+          "type": "integer"
+        },
+        "max_concurrency": {
+          "maximum": 1000,
+          "minimum": 1,
+          "title": "Max Concurrency",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "min_instances",
+        "max_instances",
+        "max_concurrency"
+      ],
+      "title": "ServiceConfig",
+      "type": "object"
+    },
+    "Strategy": {
+      "enum": [
+        "predictive",
+        "threshold"
+      ],
+      "title": "Strategy",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "One controller decision. The first five fields match the format in the\nbrief; the rest make the decision auditable and comparable across strategies.",
+  "properties": {
+    "schema_version": {
+      "default": "1.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "timestamp": {
+      "format": "date-time",
+      "title": "Timestamp",
+      "type": "string"
+    },
+    "predicted_request_rate": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Consensus RPS used. Null for the threshold strategy.",
+      "title": "Predicted Request Rate"
+    },
+    "scaling_recommendation": {
+      "$ref": "#/$defs/Recommendation"
+    },
+    "reason": {
+      "minLength": 1,
+      "title": "Reason",
+      "type": "string"
+    },
+    "minimum_instances_target": {
+      "minimum": 0,
+      "title": "Minimum Instances Target",
+      "type": "integer"
+    },
+    "decision_id": {
+      "title": "Decision Id",
+      "type": "string"
+    },
+    "strategy": {
+      "$ref": "#/$defs/Strategy"
+    },
+    "service": {
+      "title": "Service",
+      "type": "string"
+    },
+    "experiment_id": {
+      "anyOf": [
+        {
+          "maxLength": 100,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Experiment Id"
+    },
+    "observed_request_rate": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Observed Request Rate"
+    },
+    "metrics_source": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/MetricsSource"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "required_instances": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Raw capacity estimate before rounding and guards.",
+      "title": "Required Instances"
+    },
+    "recommended_min_instances": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "What the policy asked for before cooldown / anti-flapping / cost guards. minimum_instances_target is what remains after the guards.",
+      "title": "Recommended Min Instances"
+    },
+    "current_config": {
+      "$ref": "#/$defs/ServiceConfig"
+    },
+    "target_config": {
+      "$ref": "#/$defs/ServiceConfig"
+    },
+    "blocked_by": {
+      "items": {
+        "$ref": "#/$defs/Guard"
+      },
+      "title": "Blocked By",
+      "type": "array"
+    },
+    "estimated_hourly_cost_usd": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Estimated Hourly Cost Usd"
+    },
+    "apply": {
+      "$ref": "#/$defs/ApplyResult"
+    }
+  },
+  "required": [
+    "timestamp",
+    "scaling_recommendation",
+    "reason",
+    "minimum_instances_target",
+    "decision_id",
+    "strategy",
+    "service",
+    "current_config",
+    "target_config",
+    "apply"
+  ],
+  "title": "ScalingDecision",
+  "type": "object"
+}

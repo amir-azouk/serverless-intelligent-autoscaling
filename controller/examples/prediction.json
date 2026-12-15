@@ -1,0 +1,8 @@
+{
+  "timestamp": "2026-12-09T14:00:00Z",
+  "prediction_horizon_seconds": 60,
+  "mlp_prediction": 82.0,
+  "lstm_prediction": 88.0,
+  "cnn_prediction": 86.5,
+  "consensus_prediction": 85.5
+}

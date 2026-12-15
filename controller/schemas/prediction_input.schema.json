@@ -1,0 +1,102 @@
+{
+  "additionalProperties": false,
+  "description": "Consensus forecast of request rate for the next horizon.\n\nAgreed with Endri (Member 2): consensus_prediction is the AVERAGE request\nrate, in requests per second, over the next prediction_horizon_seconds\n(60 s = the mean of the next 12 five-second intervals), not a total count. The four original fields from the brief are unchanged;\n`schema_version`, `unit`, `service` and `expert_weights` are additions that\nare optional so Member 2's current output still validates.",
+  "properties": {
+    "schema_version": {
+      "default": "1.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "timestamp": {
+      "description": "When the forecast was made (UTC, ISO 8601).",
+      "format": "date-time",
+      "title": "Timestamp",
+      "type": "string"
+    },
+    "prediction_horizon_seconds": {
+      "exclusiveMinimum": 0,
+      "maximum": 3600,
+      "title": "Prediction Horizon Seconds",
+      "type": "integer"
+    },
+    "unit": {
+      "default": "requests_per_second",
+      "pattern": "^requests_per_second$",
+      "title": "Unit",
+      "type": "string"
+    },
+    "service": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Cloud Run service the forecast is for.",
+      "title": "Service"
+    },
+    "mlp_prediction": {
+      "minimum": 0,
+      "title": "Mlp Prediction",
+      "type": "number"
+    },
+    "lstm_prediction": {
+      "minimum": 0,
+      "title": "Lstm Prediction",
+      "type": "number"
+    },
+    "cnn_prediction": {
+      "minimum": 0,
+      "title": "Cnn Prediction",
+      "type": "number"
+    },
+    "consensus_prediction": {
+      "minimum": 0,
+      "title": "Consensus Prediction",
+      "type": "number"
+    },
+    "model_version": {
+      "anyOf": [
+        {
+          "maxLength": 100,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Which model produced this, e.g. 'consensus-v1'. The local mock server sends 'mock-oracle' so mock-driven runs are never mistaken for real ML results.",
+      "title": "Model Version"
+    },
+    "expert_weights": {
+      "anyOf": [
+        {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Weights used by the consensus mechanism, e.g. {'mlp':0.3,'lstm':0.4,'cnn':0.3}. Logged so the decision can be traced back to the paper's weighting.",
+      "title": "Expert Weights"
+    }
+  },
+  "required": [
+    "timestamp",
+    "prediction_horizon_seconds",
+    "mlp_prediction",
+    "lstm_prediction",
+    "cnn_prediction",
+    "consensus_prediction"
+  ],
+  "title": "PredictionInput",
+  "type": "object"
+}
