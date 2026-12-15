@@ -1,9 +1,4 @@
-"""Controller configuration from environment variables.
-
-Environment variables (not a config file baked into the image) because the
-same image runs locally, in CI and on Cloud Run, and Cloud Run sets service
-configuration as env vars. Nothing secret lives here.
-"""
+"""Controller settings, read from environment variables."""
 
 from __future__ import annotations
 
@@ -60,17 +55,16 @@ class Settings:
             capacity_per_instance_rps=float(cap) if cap else None,
             prediction_url=_env("PREDICTION_URL"),
             poll_interval_s=float(_env("POLL_INTERVAL_S", "5")),
-            # Agreed with Endri: 12 x 5 s simulated observations per prediction request.
+            # Send Endri the last 12 rows of 5 s each.
             prediction_window=int(_env("PREDICTION_WINDOW", "12")),
             prediction_input_interval_s=int(_env("PREDICTION_INPUT_INTERVAL_S", "5")),
             prediction_input_source=_env("PREDICTION_INPUT_SOURCE", "simulated_workload"),
-            # If set, only metrics rows from this experiment are used (Amir's monitoring
-            # emits one row per experiment per window).
+            # If set, only use rows from this experiment.
             experiment_id=_env("EXPERIMENT_ID"),
             initial_min_instances=int(_env("INITIAL_MIN_INSTANCES", "0")),
             max_instances=int(_env("MAX_INSTANCES", "10")),
             max_concurrency=int(_env("MAX_CONCURRENCY", "80")),
-            # Safe by default: only the exact opt-out "DRY_RUN=false" allows live changes.
+            # Dry run is on unless DRY_RUN=false.
             dry_run=_bool("DRY_RUN", True),
             decision_log_path=_env("DECISION_LOG_PATH"),
             budget_usd=float(_env("BUDGET_USD", "10")),

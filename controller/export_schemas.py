@@ -1,7 +1,6 @@
-"""Write JSON Schema files from the Pydantic models so teammates (and the
-frontend) can validate against the same contract without importing Python.
+"""Save the data formats as JSON schema files.
 
-Run from the repository root:  python -m controller.export_schemas
+Run: python -m controller.export_schemas
 """
 import json
 from pathlib import Path

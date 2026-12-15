@@ -1,18 +1,10 @@
-"""Scaling policies: predictive (consensus forecast) and threshold (reactive baseline).
+"""Scaling policies.
 
-Both policies control the same Cloud Run knob, the service-level minimum
-instance count, and use the same capacity model. The only difference between
-them is *what* they look at:
+- Predictive: uses Endri's forecast to warm up instances before traffic arrives.
+- Threshold: the baseline, reacts only to current traffic.
 
-* predictive  -> the consensus forecast for the next horizon (plus current load)
-* threshold   -> only what has already happened (observed utilisation / latency)
-
-That keeps the comparison fair: any difference in latency or cost comes from
-predicting versus reacting, not from different knobs or capacity numbers.
-
-Policies here are pure functions: no cloud calls, no clocks, no state. Cooldown,
-anti-flapping and cost caps are applied afterwards (step 3), so the raw
-recommendation and the guarded decision can both be logged.
+Both change the same setting (Cloud Run min instances) and use the same
+capacity numbers, so the comparison is fair.
 """
 
 from __future__ import annotations
@@ -29,45 +21,35 @@ from controller.contracts import (
     Strategy,
 )
 
-_EPS = 1e-9  # avoids ceil(2.0000000001) == 3 from float rounding
+_EPS = 1e-9  # stops tiny rounding errors adding an extra instance
 
 
 @dataclass(frozen=True)
 class PolicyConfig:
-    """Tunable parameters. Defaults are justified in STEP2_GUIDE.md."""
+    """Settings for the policies."""
 
-    # Sustainable requests/second for ONE instance at the target latency.
-    # No default on purpose: it must be measured with a single-instance load
-    # test of the real backend (step 4), not guessed.
+    # Requests per second one instance can handle. Must be measured, so no default.
     capacity_per_instance_rps: float
 
-    # Fraction of capacity we plan to use. 0.6 = Cloud Run's own default CPU and
-    # concurrency target, so our controller and the native autoscaler aim for
-    # the same utilisation instead of fighting each other.
+    # Aim to use 60% of each instance (same as Cloud Run's default).
     target_utilisation: float = 0.6
 
-    # Scale in only when utilisation falls below target * ratio. 0.9 mirrors
-    # Cloud Run's rule of only reducing instances when utilisation is >10% below
-    # target (i.e. below 54% at the default 60%). The gap is the hysteresis band.
+    # Only scale down below 60% x 0.9 = 54% (same rule as Cloud Run).
     scale_down_ratio: float = 0.9
 
-    # Extra demand added per unit of expert disagreement (max - min of MLP, LSTM,
-    # CNN). 0 = trust the consensus fully; 1 = plan for the most pessimistic
-    # expert. 0.5 is a neutral midpoint; evaluated as a sensitivity parameter.
+    # Safety margin: add half of the gap between the highest and lowest model.
     uncertainty_weight: float = 0.5
 
-    # Lowest min-instances the controller may set. 0 keeps serverless
-    # scale-to-zero, which is the cheapest baseline.
+    # Lowest min instances allowed. 0 lets the service scale to zero.
     min_instances_floor: int = 0
 
-    # Cloud Run max instances for the experiment. Also a hard cost ceiling.
+    # Highest number of instances allowed (also limits cost).
     max_instances: int = 10
 
-    # Threshold baseline: change min-instances by this many per decision.
+    # Threshold policy: change by this many instances each time.
     threshold_step: int = 1
 
-    # Optional p95 latency objective. If observed p95 exceeds it, the threshold
-    # baseline scales up even when utilisation looks fine.
+    # Optional latency limit. If p95 latency goes above it, scale up.
     latency_slo_p95_ms: Optional[float] = None
 
     def __post_init__(self) -> None:
@@ -89,7 +71,7 @@ class PolicyConfig:
 
 @dataclass(frozen=True)
 class PolicyResult:
-    """Raw output of a policy, before cooldown / anti-flapping / cost guards."""
+    """What a policy recommends, before the guards are applied."""
 
     strategy: Strategy
     recommendation: Recommendation
@@ -102,12 +84,8 @@ class PolicyResult:
 
 
 def required_instances(demand_rps: float, cfg: PolicyConfig) -> float:
-    """Instances needed so each runs at target utilisation.
-
-    required = demand / (capacity_per_instance * target_utilisation)
-
-    e.g. 85.5 RPS, 20 RPS/instance, 0.6 target -> 85.5 / 12 = 7.1 instances.
-    """
+    """Instances needed = demand / (capacity per instance x 0.6).
+    Example: 85.5 RPS / (20 x 0.6) = 7.1 instances."""
     if demand_rps < 0:
         raise ValueError("demand_rps cannot be negative")
     return demand_rps / (cfg.capacity_per_instance_rps * cfg.target_utilisation)
@@ -131,13 +109,8 @@ def predictive_policy(
     current: ServiceConfig,
     cfg: PolicyConfig,
 ) -> PolicyResult:
-    """Set min-instances so capacity is already warm for the forecast demand.
-
-    demand = max(consensus + uncertainty_weight * expert_spread, observed_rate)
-
-    Taking the max with the observed rate means a forecast that lags reality
-    can never pull the floor below the load we are already serving.
-    """
+    """Warm up enough instances for the forecast.
+    Uses whichever is higher: the forecast (plus margin) or the current traffic."""
     margin = cfg.uncertainty_weight * prediction.expert_spread
     forecast = prediction.consensus_prediction + margin
     observed = metrics.request_rate if metrics is not None else None
@@ -175,14 +148,8 @@ def threshold_policy(
     current: ServiceConfig,
     cfg: PolicyConfig,
 ) -> PolicyResult:
-    """Reactive baseline: step min-instances up or down from observed utilisation.
-
-    utilisation = observed_rate / (serving_instances * capacity_per_instance)
-
-    The request-rate signal is used (not CPU) because it exists for both local
-    simulated runs and Cloud Run, and it is the same signal the predictive
-    policy uses, so the comparison isolates predicting vs reacting.
-    """
+    """Baseline: add or remove one instance based on current traffic.
+    utilisation = current requests per second / total capacity"""
     if metrics.request_rate is None:
         raise ValueError("threshold policy needs a request_rate (the service skips null-rate rows)")
     serving = metrics.active_instances or max(current.min_instances, 1)

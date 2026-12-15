@@ -2,7 +2,7 @@
   "$defs": {
     "MetricsSnapshot": {
       "additionalProperties": false,
-      "description": "Observed conditions over one collection interval.\n\nField names match the team's shared workload dataset (Member 1, Amir):\ntimestamp, request_count, request_rate, avg_latency_ms, p95_latency_ms,\nerror_rate, cpu_utilisation, memory_utilisation, active_instances.\n\nTwo additions: `source` (mandatory) so real Cloud Run evidence is never\nconfused with simulated or local measurements, and `interval_seconds` so a\nrequest_count can be turned into a rate. Fields a source cannot measure are\nnull rather than invented (e.g. a local run has no Cloud Run instance count).",
+      "description": "One row of metrics (matches Amir's 17-field CSV row).",
       "properties": {
         "schema_version": {
           "default": "1.0",
@@ -35,7 +35,7 @@
             }
           ],
           "default": null,
-          "description": "Groups rows from one experiment run.",
+          "description": "Experiment run ID.",
           "title": "Experiment Id"
         },
         "scenario": {
@@ -49,17 +49,17 @@
             }
           ],
           "default": null,
-          "description": "Workload scenario, e.g. spike, bursty.",
+          "description": "e.g. spike, bursty.",
           "title": "Scenario"
         },
         "timestamp": {
-          "description": "End of the collection interval (UTC).",
+          "description": "End of the time window (UTC).",
           "format": "date-time",
           "title": "Timestamp",
           "type": "string"
         },
         "interval_seconds": {
-          "description": "Measured window length. Amir's backend reports the actual elapsed time, e.g. 5.01.",
+          "description": "Window length, e.g. 5.01.",
           "exclusiveMinimum": 0,
           "maximum": 3600,
           "title": "Interval Seconds",
@@ -76,7 +76,7 @@
             }
           ],
           "default": null,
-          "description": "Requests in the interval.",
+          "description": "Requests in the window.",
           "title": "Request Count"
         },
         "request_rate": {
@@ -89,7 +89,7 @@
               "type": "null"
             }
           ],
-          "description": "Requests per second over the interval (or over the experiment's overlap with it). Required, but may be null: Amir's monitoring.py reports null when an experiment did not overlap the window. Rows with a null rate are stored but never used for decisions.",
+          "description": "Requests per second. Must be sent, but can be null; null rows are not used for decisions.",
           "title": "Request Rate"
         },
         "observed_request_span_seconds": {
@@ -103,7 +103,7 @@
             }
           ],
           "default": null,
-          "description": "Time between first and last request in the window.",
+          "description": "Time between first and last request.",
           "title": "Observed Request Span Seconds"
         },
         "observed_request_rate": {
@@ -117,7 +117,7 @@
             }
           ],
           "default": null,
-          "description": "request_count / observed span; null if span is 0.",
+          "description": "request_count / span; null if span is 0.",
           "title": "Observed Request Rate"
         },
         "first_request_at": {
@@ -184,7 +184,7 @@
             }
           ],
           "default": null,
-          "description": "Proportion of failed requests.",
+          "description": "Share of failed requests (0-1).",
           "title": "Error Rate"
         },
         "cpu_utilisation": {
@@ -199,7 +199,7 @@
             }
           ],
           "default": null,
-          "description": "Fraction 0-1 (agreed 14 Dec; psutil percent / 100).",
+          "description": "Fraction 0-1.",
           "title": "Cpu Utilisation"
         },
         "memory_utilisation": {
@@ -214,7 +214,7 @@
             }
           ],
           "default": null,
-          "description": "Fraction 0-1 (agreed 14 Dec; psutil percent / 100).",
+          "description": "Fraction 0-1.",
           "title": "Memory Utilisation"
         },
         "active_instances": {
@@ -241,7 +241,7 @@
             }
           ],
           "default": null,
-          "description": "Cloud Run only: warm instances not serving (cost of min-instances).",
+          "description": "Warm instances not serving (Cloud Run).",
           "title": "Idle Instances"
         }
       },
@@ -264,7 +264,7 @@
     }
   },
   "additionalProperties": false,
-  "description": "Body of POST /api/v1/predictions (controller -> Endri's prediction API).\n\nAgreed with Endri: every 5 s the controller sends the latest 12 five-second\nobservations (one minute of history), oldest first, and receives a\nPredictionInput. All rows must share one source and one interval: 5 s\nsimulated rows and 60 s Cloud Monitoring rows mean different things and\nmust never be mixed in one model input.",
+  "description": "What the controller sends to Endri's API: the last 12 rows, oldest first.",
   "properties": {
     "schema_version": {
       "default": "1.0",

@@ -18,7 +18,7 @@ from controller.scaling_policy import (
 )
 
 NOW = datetime(2026, 12, 9, 14, 0, tzinfo=timezone.utc)
-# 20 RPS/instance is a test value only; the real figure comes from step 4.
+# 20 RPS per instance is just a test value.
 CFG = PolicyConfig(capacity_per_instance_rps=20, max_instances=10)
 
 
@@ -48,8 +48,7 @@ def metrics(rate, active=None, p95=None):
     )
 
 
-# --- capacity model ---------------------------------------------------------
-
+# Capacity model
 def test_required_instances_formula():
     # 24 RPS / (20 * 0.6) = 2.0 exactly
     assert required_instances(24, CFG) == pytest.approx(2.0)
@@ -72,8 +71,7 @@ def test_invalid_config_rejected(bad):
         PolicyConfig(**bad)
 
 
-# --- predictive policy ------------------------------------------------------
-
+# Predictive policy
 def test_predictive_scales_up_before_spike():
     # Load is low now (5 RPS) but 85.5 RPS is forecast.
     r = predictive_policy(prediction(85.5), metrics(5), config(min_instances=1), CFG)
@@ -124,12 +122,10 @@ def test_predictive_capped_at_max():
     assert "capped" in r.reason
 
 
-# --- threshold baseline -----------------------------------------------------
-
+# Threshold baseline
 def test_threshold_ignores_forecast_and_holds_before_spike():
-    # Same situation as test_predictive_scales_up_before_spike: the baseline
-    # only sees 5 RPS (25% utilisation), so it even scales DOWN just before
-    # the spike arrives. This is the weakness predictive scaling targets.
+    # The baseline only sees 5 RPS now, so it scales down right before the spike.
+    # This is the problem predictive scaling fixes.
     r = threshold_policy(metrics(5, active=1), config(min_instances=1), CFG)
     assert r.recommendation is Recommendation.SCALE_DOWN
     assert r.target_min_instances == 0
@@ -178,6 +174,6 @@ def test_threshold_capped_at_max():
 
 
 def test_threshold_without_instance_count_uses_current_min():
-    # Local runs have no Cloud Run instance count: assume current min (at least 1).
+    # No instance count locally, so assume at least 1.
     r = threshold_policy(metrics(20), config(min_instances=2), CFG)
     assert r.utilisation == pytest.approx(0.5)

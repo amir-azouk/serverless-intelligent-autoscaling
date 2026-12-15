@@ -1,14 +1,6 @@
-"""Integration tests: real records from Amir's MonitoringService -> controller.
+"""Integration tests: Amir's real MonitoringService rows sent to the controller.
 
-These import backend/app/services/monitoring.py directly and feed what it
-actually produces into the controller's POST /metrics, so a change on either
-side that breaks the contract shows up here.
-
-Two agreed changes are still pending on the monitoring side (15 Dec):
-  * CPU/memory as fractions 0-1 (currently psutil percent)
-  * a row for windows with zero requests during an active experiment
-The tests for those are marked xfail with the reason, so they turn into real
-passes (XPASS -> remove the xfail) as soon as monitoring.py is updated.
+If either side changes the format, these tests fail.
 """
 
 import sys
@@ -18,7 +10,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-pytest.importorskip("psutil")  # monitoring.py needs it (backend/requirements.txt)
+pytest.importorskip("psutil")  # needed by monitoring.py
 
 BACKEND = Path(__file__).resolve().parents[1] / "backend"
 sys.path.insert(0, str(BACKEND))
@@ -46,7 +38,7 @@ def controller_settings(**kw):
 
 
 def real_rows(requests=25, errors=0):
-    """Run Amir's monitoring exactly as the backend does and return its records."""
+    """Run Amir's monitoring and return its rows."""
     svc = MonitoringService()
     svc.start_experiment(EXPERIMENT, SCENARIO)
     for i in range(requests):
@@ -56,7 +48,7 @@ def real_rows(requests=25, errors=0):
 
 
 def as_agreed(row):
-    """Apply the agreed CPU/memory convention (fractions) if the row still has percent."""
+    """Turn CPU/memory percent into fractions (for older monitoring code)."""
     row = dict(row)
     for k in ("cpu_utilisation", "memory_utilisation"):
         if row.get(k) is not None and row[k] > 1:

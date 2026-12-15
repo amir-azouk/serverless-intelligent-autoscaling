@@ -1,28 +1,13 @@
-"""Measure how many requests/second ONE backend instance sustains.
+"""Find how many requests per second one backend instance can handle.
 
-The result is the controller's CAPACITY_PER_INSTANCE_RPS. It reuses Amir's
-workload generator (constant scenario) and steps the rate up until the
-instance stops keeping up.
+It sends more and more traffic until the instance can't keep up (errors,
+too slow, or below 95% of the target rate). The answer is CAPACITY_PER_INSTANCE_RPS.
 
-An instance "keeps up" at a rate when, over the run:
-  * no requests fail,
-  * achieved throughput is >= 95% of the target rate, and
-  * p95 latency <= the SLO (default: 2x the p95 measured at the lowest rate,
-    so the SLO comes from this service's own unloaded behaviour, not a guess).
+Run (backend must be running):
+  python infrastructure/scripts/measure_capacity.py --rates 10 20 40 80 --duration 30
 
-Usage (backend must be running, ideally with the same CPU/memory as Cloud Run):
-  python infrastructure/scripts/measure_capacity.py --url http://127.0.0.1:8000 \
-      --rates 10 20 40 80 120 160 200 --duration 30
-
-Concurrency sweep (agreed 14 Dec): run once per Cloud Run max-concurrency
-setting, 80, 10, 5 and 2, redeploying with `--concurrency N --max-instances 1`
-between runs, and pass `--concurrency N` so each CSV records the setting.
-Pick one setting from the results and use it for BOTH strategies.
-
-IMPORTANT: a laptop measurement is only a starting value. The load generator
-shares the laptop's CPU, and a Docker CPU limit is not a Cloud Run vCPU.
-Re-run this against a Cloud Run service with max-instances=1 (step 6) and use
-that number for the experiments.
+Add --concurrency N to record the Cloud Run concurrency setting (80, 10, 5 or 2).
+A laptop result is only a first guess; the real number comes from Cloud Run.
 """
 
 from __future__ import annotations
@@ -86,7 +71,7 @@ def main() -> None:
         print(f"   throughput {row['throughput']:.1f}, p95 {row['p95_ms']:.1f} ms, "
               f"failed {row['failed']:.0f} -> {'OK' if row['keeps_up'] else 'SATURATED'}")
         if not row["keeps_up"]:
-            break  # higher rates will only be worse
+            break  # no point trying higher rates
 
     ok = [r["target_rps"] for r in rows if r["keeps_up"]]
     capacity = max(ok) if ok else None

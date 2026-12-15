@@ -1,20 +1,12 @@
-"""HTTP service around the decision engine.
+"""The controller's web service (port 8001).
 
-Inputs
-  * Metrics: pushed to POST /metrics (Amir's pipeline; the Cloud Monitoring
-    reader from step 7). Rows with the agreed source and interval (5 s
-    simulated_workload) also go into a rolling window of the last 12.
-  * Predictions: every POLL_INTERVAL_S the controller POSTs that window to
-    Endri's API (PREDICTION_URL, e.g. http://127.0.0.1:8003/api/v1/predictions)
-    and acts on the PredictionInput it returns. Predictions can also be pushed
-    to POST /predictions (tests, manual demos).
+- POST /metrics: receives Amir's metrics rows.
+- POST /predictions: receives a forecast (mainly for tests).
+- Every 5 s it sends the last 12 rows to Endri's API (PREDICTION_URL) and acts on the forecast.
+- GET /decisions/latest and GET /decisions: for the dashboard.
+- GET /health and GET /stats: status checks.
 
-Outputs (agreed with Endri for the dashboard)
-  * GET /decisions/latest  - the most recent ScalingDecision
-  * GET /decisions         - recent history (newest last)
-  * DECISION_LOG_PATH      - optional JSON-lines file with every decision, for experiments
-
-Run locally:  uvicorn controller.service:app --port 8001
+Run: uvicorn controller.service:app --port 8001
 """
 
 from __future__ import annotations
@@ -51,12 +43,11 @@ def utcnow() -> datetime:
 
 
 class Controller:
-    """Holds the controller's in-memory state. One instance per process."""
+    """Keeps the controller's state in memory."""
 
     def __init__(self, settings: Settings, clock: Callable[[], datetime] = utcnow):
         if not settings.dry_run:
-            # Applying changes to Cloud Run is added in step 6, with an executor
-            # that only reports success after the Admin API confirms it.
+            # Making real Cloud Run changes isn't built yet.
             raise RuntimeError("Live mode is not implemented yet: keep DRY_RUN=true until step 6")
         self.settings = settings
         self.cfg = settings.controller_config()
@@ -66,14 +57,14 @@ class Controller:
         self.latest_prediction: Optional[PredictionInput] = None
         self.latest_metrics: Optional[MetricsSnapshot] = None
         self.decisions: deque[ScalingDecision] = deque(maxlen=1000)
-        # Model input window: only rows matching the agreed source and interval.
+        # The last 12 rows sent to Endri's API.
         self.window: deque[MetricsSnapshot] = deque(maxlen=settings.prediction_window)
         self.rows_received = 0
-        self.rows_ignored = 0  # null request_rate or another experiment
+        self.rows_ignored = 0  # rows skipped (no rate, or a different experiment)
         self._lock = threading.Lock()
         self._log_path = Path(settings.decision_log_path) if settings.decision_log_path else None
 
-    # -- inputs ---------------------------------------------------------------
+    # Inputs
 
     def on_prediction(self, prediction: PredictionInput) -> Optional[ScalingDecision]:
         with self._lock:
@@ -83,7 +74,7 @@ class Controller:
             return None
 
     def _usable(self, metrics: MetricsSnapshot) -> bool:
-        """A row drives decisions only if it has a rate and belongs to the tracked experiment."""
+        """Use a row only if it has a rate and is from the right experiment."""
         if metrics.request_rate is None:
             return False
         wanted = self.settings.experiment_id
@@ -105,13 +96,13 @@ class Controller:
             return None
 
     def prediction_request(self) -> Optional[PredictionRequest]:
-        """The last 12 observations, or None while the window is still filling."""
+        """The last 12 rows, or None if we don't have 12 yet."""
         with self._lock:
             if len(self.window) < self.settings.prediction_window:
                 return None
             return PredictionRequest(service=self.settings.service_name, observations=list(self.window))
 
-    # -- decision -------------------------------------------------------------
+    # Decisions
 
     def _fresh_metrics(self, now: datetime) -> Optional[MetricsSnapshot]:
         m = self.latest_metrics
@@ -133,7 +124,7 @@ class Controller:
             metrics=self._fresh_metrics(now),
             experiment_id=self.latest_metrics.experiment_id if self.latest_metrics else None,
         )
-        # Dry run: pretend the change happened so the next decision starts from it.
+        # Dry run: pretend the change happened.
         self.current = d.target_config
         self.decisions.append(d)
         self._write_log(d)
@@ -168,7 +159,7 @@ def request_prediction(url: str, body: PredictionRequest, timeout_s: float = 3.0
     req = urllib.request.Request(
         url, data=body.model_dump_json().encode(), method="POST",
         headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=timeout_s) as resp:  # noqa: S310 (URL from our own config)
+    with urllib.request.urlopen(req, timeout=timeout_s) as resp:  # noqa: S310
         return PredictionInput.model_validate_json(resp.read())
 
 
@@ -182,7 +173,7 @@ async def poll_predictions(controller: Controller, url: str, interval_s: float) 
             else:
                 p = await asyncio.to_thread(request_prediction, url, body)
                 controller.on_prediction(p)
-        except Exception as exc:  # keep going; a stale forecast is handled by the engine
+        except Exception as exc:  # log the error and keep going
             log.warning("prediction request failed: %s", exc)
         await asyncio.sleep(interval_s)
 

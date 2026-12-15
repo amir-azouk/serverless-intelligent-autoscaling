@@ -61,8 +61,7 @@ def replay(rates, config, strategy=Strategy.PREDICTIVE, start_min=0, step_s=5):
     return out, state
 
 
-# --- cost model -------------------------------------------------------------
-
+# Cost model
 def test_idle_cost_per_instance_hour():
     # (1 vCPU * 0.0000025 + 0.5 GiB * 0.0000025) * 3600 = 0.0135
     assert idle_cost_per_instance_hour(InstanceShape(), CloudRunPrices()) == pytest.approx(0.0135)
@@ -85,8 +84,7 @@ def test_run_cost_active_vs_idle():
     assert idle == pytest.approx(0.0135)
 
 
-# --- cooldown ---------------------------------------------------------------
-
+# Cooldown
 def test_first_change_is_allowed_and_simulated_in_dry_run():
     state = GuardState()
     d = decide(T0, Strategy.PREDICTIVE, svc(0), cfg(), state, prediction=pred(85.5, T0))
@@ -132,8 +130,7 @@ def test_stale_prediction_holds():
     assert state.changes_applied == 0
 
 
-# --- anti-flapping ----------------------------------------------------------
-
+# Anti-flapping
 def test_brief_dip_does_not_scale_down():
     # High forecast, one low reading, high again: the floor must not drop.
     c = cfg(budget=None, guards=GuardConfig(scale_down_cooldown_s=0))
@@ -145,7 +142,7 @@ def test_brief_dip_does_not_scale_down():
 
 
 def test_bursty_load_flaps_without_guards_but_not_with_them():
-    # Amir's "bursty" scenario: 5 RPS / 30 RPS alternating every 5 s, for 10 min.
+    # Bursty traffic: 5 and 30 RPS, switching every 5 s, for 10 min.
     rates = [5 if (i // 1) % 2 == 0 else 30 for i in range(120)]
     no_guards = cfg(budget=None, guards=GuardConfig(
         scale_up_cooldown_s=0, scale_down_cooldown_s=0, scale_down_stabilisation_s=0))
@@ -164,12 +161,11 @@ def test_sustained_drop_eventually_scales_down():
     assert decisions[0].minimum_instances_target == 5
     assert decisions[-1].minimum_instances_target == 0
     first_down = next(i for i, d in enumerate(decisions) if d.minimum_instances_target == 0)
-    # cannot happen before 300 s (cooldown) after the scale-up at t=0
+    # not before the 300 s cooldown
     assert first_down * 5 >= 300
 
 
-# --- threshold baseline through the same guards ------------------------------
-
+# Threshold baseline through the same guards
 def test_threshold_strategy_uses_same_guards():
     state = GuardState()
     d = decide(T0, Strategy.THRESHOLD, svc(1), cfg(), state, metrics=obs(20, T0, active=1))
@@ -181,13 +177,12 @@ def test_threshold_strategy_uses_same_guards():
     assert Guard.COOLDOWN in d.blocked_by
 
 
-# --- live mode ----------------------------------------------------------------
-
+# Live mode
 def test_live_mode_leaves_state_to_the_executor():
     state = GuardState()
     d = decide(T0, Strategy.PREDICTIVE, svc(0), cfg(dry_run=False, budget=None), state,
                prediction=pred(24, T0))
     assert d.minimum_instances_target == 2
     assert Guard.DRY_RUN not in d.blocked_by
-    assert d.apply.status.value == "not_attempted"  # step 6 executor fills this in
-    assert state.changes_applied == 0  # recorded only when the API confirms
+    assert d.apply.status.value == "not_attempted"  # set later when Cloud Run is connected
+    assert state.changes_applied == 0  # only set when Cloud Run confirms
