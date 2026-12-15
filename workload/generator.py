@@ -187,7 +187,10 @@ def run_workload(args):
     print(f"Base rate: {args.base_rate} requests/second")
     print(f"Peak rate: {args.peak_rate} requests/second")
     print(f"Target endpoint: {url}")
-    print(f"Controller: {args.controller_url}")
+    if args.skip_controller_metrics:
+        print("Controller metrics: disabled")
+    else:
+        print(f"Controller: {args.controller_url}")
     print(f"Experiment ID: {experiment_id}\n")
 
     experiment_started = False
@@ -225,13 +228,18 @@ def run_workload(args):
             interval_seconds=5.0,
         )
 
-        send_metrics(args.controller_url, metrics)
+        if not args.skip_controller_metrics:
+            send_metrics(args.controller_url, metrics)
 
-        print(
-            f"Metrics sent for window {window_index + 1}: "
-            f"{metrics['request_count']} completed requests, "
-            f"{metrics['request_rate']:.2f} requests/sec"
-        )
+            print(
+                f"Metrics sent for window {window_index + 1}: "
+                f"{metrics['request_count']} completed requests, "
+                f"{metrics['request_rate']:.2f} requests/sec"
+            )
+        else:
+            print(
+                f"Controller reporting skipped for window {window_index + 1}"
+            )
 
     def flush_completed_windows():
         """Send every five-second window whose boundary has passed."""
@@ -433,7 +441,13 @@ def parse_arguments():
     "--controller-url",
     default="http://127.0.0.1:8001",
     help="Base URL of the autoscaling controller.",
-)
+    )
+
+    parser.add_argument(
+        "--skip-controller-metrics",
+        action="store_true",
+        help="Skip sending metrics to the autoscaling controller.",
+    )
 
     args = parser.parse_args()
 

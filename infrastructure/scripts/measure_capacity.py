@@ -48,9 +48,17 @@ PATTERNS = {
 
 
 def run_once(url: str, rate: int, duration: int) -> dict:
-    cmd = [sys.executable, str(GENERATOR), "--url", url, "--scenario", "constant",
-           "--duration", str(duration), "--base-rate", str(rate), "--peak-rate", str(rate),
-           "--workers", str(max(50, rate * 2))]
+    cmd = [
+        sys.executable,
+        str(GENERATOR),
+        "--url", url,
+        "--scenario", "constant",
+        "--duration", str(duration),
+        "--base-rate", str(rate),
+        "--peak-rate", str(rate),
+        "--workers", str(max(50, rate * 2)),
+        "--skip-controller-metrics",
+    ]
     out = subprocess.run(cmd, capture_output=True, text=True, check=True).stdout
     row = {"target_rps": rate}
     for key, pattern in PATTERNS.items():
