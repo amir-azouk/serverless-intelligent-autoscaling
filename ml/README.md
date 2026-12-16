@@ -1,4 +1,4 @@
-# Member 2 ML pipeline
+# Workload Forecasting Pipeline
 
 This folder contains the workload forecasting pipeline and its separate
 environment.
