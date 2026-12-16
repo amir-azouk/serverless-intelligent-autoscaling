@@ -2,3 +2,6 @@ torch
 numpy
 pydantic
 pytest
+fastapi
+uvicorn
+httpx2

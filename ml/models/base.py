@@ -3,7 +3,7 @@ from torch import nn
 
 
 class SequenceForecasterBase(nn.Module):
-    #Shared input checks and non-negative forecast activation.
+    # Shared input checks and non-negative forecast activation.
 
     def __init__(self, input_steps: int = 12, input_features: int = 1) -> None:
         super().__init__()

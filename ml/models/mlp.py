@@ -4,7 +4,7 @@ from ml.models.base import SequenceForecasterBase
 
 
 class MLPForecaster(SequenceForecasterBase):
-    #MLP that forecasts the mean rate for the next 60 seconds."""
+    # MLP that forecasts the mean rate for the next 60 seconds.
 
     def __init__(
         self,

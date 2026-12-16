@@ -1,7 +1,5 @@
 import argparse
-import csv
 from dataclasses import asdict
-from itertools import groupby
 import json
 from pathlib import Path
 
@@ -14,11 +12,12 @@ from ml.evaluation import evaluate_forecasts, measure_inference_ms
 from ml.models import CNN1DForecaster, LSTMForecaster, MLPForecaster
 from ml.preprocessing import (
     WindowConfig,
-    chronological_split,
     load_workload_csv,
     make_windows,
+    split_by_experiment,
 )
 from ml.training import TrainingConfig, train_model
+from workload.scenarios import SUPPORTED_SCENARIOS
 
 
 MODEL_CLASSES = {
@@ -41,61 +40,51 @@ class WeightedEnsemble(nn.Module):
         )
 
 
-def prepare_splits(csv_path):
-    """Split observations and keep windows within each experiment."""
+def _prepare_splits(csv_path):
+    """Prepare v4 splits, keeping independent experiments intact."""
     rows = load_workload_csv(csv_path)
-
-    with Path(csv_path).open(
-        newline="", encoding="utf-8-sig"
-    ) as file:
-        reader = csv.DictReader(file)
-
-        if "experiment_id" not in (reader.fieldnames or []):
-            raise ValueError("CSV must include experiment_id")
-
-        ids = [
-            (row.get("experiment_id") or "").strip()
-            for row in reader
-            if row.get("source") == "simulated_workload"
-        ]
-
-    if len(ids) != len(rows) or any(not value for value in ids):
+    if not rows:
+        raise ValueError("No usable simulated_workload rows in the v4 CSV")
+    if any(abs(row.interval_seconds - 5.0) > 0.5 for row in rows):
         raise ValueError(
-            "Each simulated row must have an experiment_id"
+            "v4 model data must use intervals within 0.5 seconds of 5 seconds"
         )
 
-    if any(abs(row.interval_seconds - 5.0) > 1.0 for row in rows):
-        raise ValueError(
-            "Use simulated data sampled at approximately 5 seconds"
-        )
-
-    experiment_by_time = {
-        row.timestamp: eid
-        for row, eid in zip(rows, ids)
-    }
-
-    raw_splits = chronological_split(rows)
+    raw_splits = split_by_experiment(
+        rows,
+        required_scenarios=SUPPORTED_SCENARIOS,
+    )
     splits = {}
+    assignments = {}
 
     for name, raw in zip(
         ("train", "validation", "test"), raw_splits
     ):
         xs, ys = [], []
+        assignments[name] = []
 
-        for _, group in groupby(
-            raw,
-            key=lambda row: experiment_by_time[row.timestamp],
-        ):
-            x, y = make_windows(list(group))
-
-            if len(x):
-                xs.append(x)
-                ys.append(y)
+        for experiment in raw:
+            x, y = make_windows(experiment)
+            experiment_id = experiment[0].experiment_id
+            scenario = experiment[0].scenario
+            if not len(x):
+                raise ValueError(
+                    f"Experiment {experiment_id} ({scenario}) in {name} has "
+                    f"only {len(experiment)} usable rows. At least "
+                    f"{WindowConfig().history_steps + WindowConfig().horizon_steps} "
+                    "contiguous rows are required for one forecast window."
+                )
+            xs.append(x)
+            ys.append(y)
+            assignments[name].append({
+                "experiment_id": experiment_id,
+                "scenario": scenario,
+                "usable_rows": len(experiment),
+            })
 
         if not xs:
             raise ValueError(
-                f"No complete windows in {name}. Collect more "
-                "5-second samples within each experiment."
+                f"No experiments assigned to {name}"
             )
 
         splits[name] = (
@@ -103,6 +92,12 @@ def prepare_splits(csv_path):
             np.concatenate(ys),
         )
 
+    return splits, assignments
+
+
+def prepare_splits(csv_path):
+    """Return train, validation and test windows from canonical v4 data."""
+    splits, _ = _prepare_splits(csv_path)
     return splits
 
 
@@ -129,7 +124,7 @@ def run_training(
             f"Output directory already exists: {output_dir}"
         )
 
-    splits = prepare_splits(csv_path)
+    splits, experiment_assignments = _prepare_splits(csv_path)
 
     train_x, train_y = splits["train"]
     val_x, val_y = splits["validation"]
@@ -203,6 +198,7 @@ def run_training(
             name: len(data[0])
             for name, data in splits.items()
         },
+        "experiment_assignments": experiment_assignments,
         "expert_weights": weights,
         "validation_metrics": {
             name: asdict(metric)
@@ -246,7 +242,7 @@ def main():
 
     parser.add_argument(
         "--csv",
-        default="ml/data/raw/workload_metrics_v3.csv",
+        default="ml/data/raw/workload_metrics_v4.csv",
     )
 
     parser.add_argument(
