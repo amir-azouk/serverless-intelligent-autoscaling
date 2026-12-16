@@ -38,7 +38,7 @@ def load_workload_csv(
     path: str | Path,
     source: str = "simulated_workload",
 ) -> list[MetricObservation]:
-    """Load v2 CSV observations from one source, oldest first."""
+    # Load CSV observations from one source, oldest first.
 
     required_columns = {
         "timestamp",
@@ -106,14 +106,10 @@ def make_windows(
     observations: Sequence[MetricObservation],
     config: WindowConfig = WindowConfig(),
 ) -> tuple[np.ndarray, np.ndarray]:
-    """
-    Create input windows from 12 past rates and targets from the mean rate
-    over the following 12 observations.
+    # Create input windows from 12 past rates and targets from the mean rate over the following 12 observations.
 
-    Returns:
-        inputs: shape (number_of_windows, history_steps, 1)
-        targets: shape (number_of_windows,)
-    """
+    # Returns: shape (number_of_windows, history_steps, 1) targets: shape (number_of_windows,)
+    
 
     segments: list[list[MetricObservation]] = []
     current_segment: list[MetricObservation] = []
@@ -130,8 +126,7 @@ def make_windows(
             if gap <= 0:
                 raise ValueError("observation timestamps must increase")
 
-            # A missing sample breaks a sequence, so no training window
-            # can span across that gap.
+            # A missing sample breaks a sequence, so no training window and can span across the gap
             if gap > maximum_gap:
                 segments.append(current_segment)
                 current_segment = []
