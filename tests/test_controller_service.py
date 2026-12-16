@@ -193,6 +193,28 @@ def test_window_keeps_only_latest_12(clock):
         assert [o.request_rate for o in req.observations] == list(range(8, 20))
 
 
+def test_no_prediction_when_metrics_stop_arriving(clock):
+    ctrl = Controller(settings(), clock=clock)
+    with TestClient(create_app(ctrl)) as c:
+        for i in range(12):
+            c.post("/metrics", json=metrics_json(10, T0 + timedelta(seconds=5 * i)))
+        clock.advance(55)  # newest row is fresh
+        assert ctrl.prediction_request() is not None
+        clock.advance(20)  # no new rows for 20 s
+        assert ctrl.prediction_request() is None
+
+
+def test_new_experiment_starts_with_empty_window(clock):
+    ctrl = Controller(settings(), clock=clock)
+    with TestClient(create_app(ctrl)) as c:
+        for i in range(12):
+            c.post("/metrics", json=metrics_json(10, T0 + timedelta(seconds=5 * i)) | {"experiment_id": "run-1"})
+        assert ctrl.prediction_request() is not None
+        c.post("/metrics", json=metrics_json(10, T0 + timedelta(seconds=60)) | {"experiment_id": "run-2"})
+        assert ctrl.prediction_request() is None
+        assert c.get("/stats").json()["prediction_window"] == "1/12"
+
+
 def _rows(n=3, **override):
     return [metrics_json(1, T0 + timedelta(seconds=5 * i)) | override for i in range(n)]
 

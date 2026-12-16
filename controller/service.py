@@ -87,6 +87,9 @@ class Controller:
                 self.rows_ignored += 1
                 return None
             self.latest_metrics = metrics
+            # A new experiment starts with an empty window, so experiments are never mixed.
+            if self.window and metrics.experiment_id != self.window[-1].experiment_id:
+                self.window.clear()
             if (metrics.source.value == self.settings.prediction_input_source
                     and abs(metrics.interval_seconds - self.settings.prediction_input_interval_s) <= 0.5
                     and (not self.window or metrics.timestamp > self.window[-1].timestamp)):
@@ -96,9 +99,13 @@ class Controller:
             return None
 
     def prediction_request(self) -> Optional[PredictionRequest]:
-        """The last 12 rows, or None if we don't have 12 yet."""
+        """The last 12 rows, or None if we don't have 12 yet or the newest row is too old."""
         with self._lock:
             if len(self.window) < self.settings.prediction_window:
+                return None
+            # Stop predicting when metrics stop arriving (e.g. the generator has finished).
+            age = (self.clock() - self.window[-1].timestamp).total_seconds()
+            if age > max(15, 3 * self.settings.prediction_input_interval_s):
                 return None
             return PredictionRequest(service=self.settings.service_name, observations=list(self.window))
 
@@ -168,7 +175,7 @@ async def poll_predictions(controller: Controller, url: str, interval_s: float) 
         try:
             body = controller.prediction_request()
             if body is None:
-                log.info("waiting for %d observations before asking for a prediction",
+                log.info("waiting for %d recent observations before asking for a prediction",
                          controller.settings.prediction_window)
             else:
                 p = await asyncio.to_thread(request_prediction, url, body)
