@@ -6,86 +6,110 @@ import pytest
 import torch
 
 from ml.models import MLPForecaster
-from ml.train import prepare_splits, run_training
+from ml.train import _prepare_splits, prepare_splits, run_training
 from ml.training import TrainingConfig
 
 
-def write_csv(path, count, boundary=None):
-    start = datetime(
-        2026, 1, 1, tzinfo=timezone.utc
-    )
+SCENARIOS = (
+    "constant",
+    "spike",
+    "gradual_growth",
+    "bursty",
+    "sudden_drop",
+)
 
-    with path.open(
-        "w", newline="", encoding="utf-8"
-    ) as file:
-        writer = csv.DictWriter(
-            file,
-            fieldnames=[
-                "timestamp",
-                "interval_seconds",
-                "source",
-                "experiment_id",
-                "request_rate",
-            ],
-        )
 
+def write_v4_csv(path, runs_per_scenario=3, rows_per_experiment=24):
+    fields = [
+        "timestamp",
+        "interval_seconds",
+        "source",
+        "experiment_id",
+        "scenario",
+        "request_count",
+        "request_rate",
+    ]
+    start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    runs = [
+        (scenario, f"{scenario}-run-{run}", run)
+        for scenario in SCENARIOS
+        for run in range(runs_per_scenario)
+    ]
+
+    # Interleave runs at identical timestamps as the v4 collector can.
+    with path.open("w", newline="", encoding="utf-8") as file:
+        writer = csv.DictWriter(file, fieldnames=fields)
         writer.writeheader()
-
-        for i in range(count):
-            writer.writerow({
-                "timestamp": (
-                    start + timedelta(seconds=5 * i)
-                ).isoformat(),
-                "interval_seconds": 5,
-                "source": "simulated_workload",
-                "experiment_id": (
-                    "second"
-                    if boundary is not None and i >= boundary
-                    else "first"
-                ),
-                "request_rate": 5 + (i % 20),
-            })
+        for index in range(rows_per_experiment):
+            for scenario, experiment_id, run in runs:
+                timestamp = start + timedelta(seconds=5 * index)
+                writer.writerow({
+                    "timestamp": timestamp.isoformat(),
+                    "interval_seconds": 5.0,
+                    "source": "simulated_workload",
+                    "experiment_id": experiment_id,
+                    "scenario": scenario,
+                    "request_count": index,
+                    "request_rate": float(1 + run + index % 12),
+                })
 
 
-def test_windows_do_not_cross_experiments(tmp_path):
-    path = tmp_path / "metrics.csv"
-    write_csv(path, 240, boundary=80)
+def test_v4_splits_keep_whole_experiments_held_out(tmp_path):
+    path = tmp_path / "workload_metrics_v4.csv"
+    write_v4_csv(path, runs_per_scenario=5)
 
-    splits = prepare_splits(path)
+    splits, assignments = _prepare_splits(path)
 
-    assert len(splits["train"][0]) == (
-        (80 - 23) + (88 - 23)
-    )
+    train_ids = {
+        item["experiment_id"]
+        for item in assignments["train"]
+    }
+    validation_ids = {
+        item["experiment_id"]
+        for item in assignments["validation"]
+    }
+    test_ids = {
+        item["experiment_id"]
+        for item in assignments["test"]
+    }
 
-    assert len(splits["validation"][0]) == 13
-    assert len(splits["test"][0]) == 13
+    assert train_ids.isdisjoint(validation_ids | test_ids)
+    assert validation_ids.isdisjoint(test_ids)
+    assert len(train_ids) == 15
+    assert len(validation_ids) == 5
+    assert len(test_ids) == 5
+    assert all(data[0].shape[1:] == (12, 1) for data in splits.values())
+    assert [len(splits[name][0]) for name in ("train", "validation", "test")] == [
+        15, 5, 5
+    ]
 
 
-def test_short_dataset_is_rejected(tmp_path):
+def test_v4_runner_rejects_short_experiments(tmp_path):
     path = tmp_path / "short.csv"
-    write_csv(path, 37)
+    write_v4_csv(path, runs_per_scenario=3, rows_per_experiment=23)
+    with pytest.raises(ValueError, match="At least 24 contiguous rows"):
+        prepare_splits(path)
 
-    with pytest.raises(
-        ValueError, match="No complete windows"
-    ):
+
+def test_current_small_constant_only_v4_sample_is_rejected(tmp_path):
+    path = tmp_path / "small.csv"
+    write_v4_csv(path, runs_per_scenario=1, rows_per_experiment=23)
+    with pytest.raises(ValueError, match="at least 3 independent"):
         prepare_splits(path)
 
 
 def test_runner_saves_checkpoints_and_report(tmp_path):
-    path = tmp_path / "metrics.csv"
+    path = tmp_path / "workload_metrics_v4.csv"
     output = tmp_path / "run"
-
-    write_csv(path, 180)
+    write_v4_csv(path, runs_per_scenario=3)
 
     previous_threads = torch.get_num_threads()
-
     try:
         torch.set_num_threads(1)
-
         report = run_training(
             path,
             output,
-            TrainingConfig(epochs=1),
+            TrainingConfig(epochs=1, batch_size=8),
         )
     finally:
         torch.set_num_threads(previous_threads)
@@ -93,11 +117,8 @@ def test_runner_saves_checkpoints_and_report(tmp_path):
     assert set(report["test_metrics"]) == {
         "mlp", "lstm", "cnn", "consensus"
     }
-
-    assert sum(
-        report["expert_weights"].values()
-    ) == pytest.approx(1.0)
-
+    assert sum(report["expert_weights"].values()) == pytest.approx(1.0)
+    assert len(report["experiment_assignments"]["test"]) == 5
     assert json.loads(
         (output / "report.json").read_text()
     ) == report
@@ -106,7 +127,6 @@ def test_runner_saves_checkpoints_and_report(tmp_path):
         assert (output / f"{name}.pt").is_file()
 
     model = MLPForecaster()
-
     model.load_state_dict(
         torch.load(
             output / "mlp.pt",
@@ -119,5 +139,5 @@ def test_runner_saves_checkpoints_and_report(tmp_path):
         run_training(
             path,
             output,
-            TrainingConfig(epochs=1),
+            TrainingConfig(epochs=1, batch_size=8),
         )

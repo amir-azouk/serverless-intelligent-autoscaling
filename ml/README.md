@@ -19,14 +19,29 @@ this Mac.
 ## Data
 
 The backend writes new workload metrics to
-`ml/data/raw/workload_metrics_v3.csv`. The preprocessor selects rows whose
-`source` is `simulated_workload`. It uses `request_rate` as its first feature.
+`ml/data/raw/workload_metrics_v4.csv`. This is the canonical ML dataset.
+The loader requires `timestamp`, `interval_seconds`, `source`,
+`experiment_id`, `scenario`, and `request_rate`. It selects
+`simulated_workload` rows and skips rows whose `request_rate` is null.
 
-Each input window contains the previous 12 observations. Its target is the
-mean request rate over the following 12 observations.
+Observations are sorted within each experiment. Duplicate timestamps across
+different experiments are allowed. Windows never cross experiment boundaries.
+Each input contains the previous 12 five-second observations. Its target is
+the mean request rate over the following 12 observations, a 60-second forecast.
+
+Training, validation, and test sets contain separate whole experiments,
+assigned chronologically within each of the five scenarios. Each scenario
+needs at least three independent experiments, with at least 24 contiguous
+usable rows in every experiment assigned to a split.
+
+Run training from the repository root with
+
+```bash
+python -m ml.train --csv ml/data/raw/workload_metrics_v4.csv --output-dir ml/artifacts/run-001
+```
 
 ## Tests
 
 ```bash
-python -m pytest -q tests/test_ml_preprocessing.py
+python -m pytest -q tests/test_ml_*.py
 ```
