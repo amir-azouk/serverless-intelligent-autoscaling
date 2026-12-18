@@ -41,41 +41,94 @@ class WeightedEnsemble(nn.Module):
 
 
 def _prepare_splits(csv_path):
-    """Prepare v4 splits, keeping independent experiments intact."""
+    """Prepare v4 splits using complete, experiment-separated sequences."""
     rows = load_workload_csv(csv_path)
     if not rows:
         raise ValueError("No usable simulated_workload rows in the v4 CSV")
-    if any(abs(row.interval_seconds - 5.0) > 0.5 for row in rows):
+
+    window_config = WindowConfig()
+    interval_tolerance_seconds = 0.5
+
+    valid_interval_rows = []
+    excluded_interval_observations = []
+
+    for row in rows:
+        if (
+            abs(
+                row.interval_seconds
+                - window_config.nominal_interval_seconds
+            )
+            > interval_tolerance_seconds
+        ):
+            excluded_interval_observations.append({
+                "experiment_id": row.experiment_id,
+                "scenario": row.scenario,
+                "timestamp": row.timestamp.isoformat(),
+                "interval_seconds": row.interval_seconds,
+            })
+        else:
+            valid_interval_rows.append(row)
+
+    experiments = {}
+    for row in valid_interval_rows:
+        if not row.experiment_id or not row.scenario:
+            raise ValueError(
+                "Every model observation needs an experiment_id and scenario"
+            )
+        experiments.setdefault(row.experiment_id, []).append(row)
+
+    usable_rows = []
+    excluded_experiments = []
+
+    for experiment_id, experiment_rows in sorted(experiments.items()):
+        experiment_rows.sort(key=lambda row: row.timestamp)
+        inputs, _ = make_windows(experiment_rows, window_config)
+
+        if len(inputs) == 0:
+            excluded_experiments.append({
+                "experiment_id": experiment_id,
+                "scenario": experiment_rows[0].scenario,
+                "usable_rows": len(experiment_rows),
+                "reason": "No complete contiguous forecast window",
+            })
+        else:
+            usable_rows.extend(experiment_rows)
+
+    if not usable_rows:
         raise ValueError(
-            "v4 model data must use intervals within 0.5 seconds of 5 seconds"
+            "No experiments contain a complete contiguous forecast window"
         )
 
     raw_splits = split_by_experiment(
-        rows,
+        usable_rows,
         required_scenarios=SUPPORTED_SCENARIOS,
     )
-    splits = {}
-    assignments = {}
 
-    for name, raw in zip(
-        ("train", "validation", "test"), raw_splits
-    ):
+    splits = {}
+    assignments = {
+        "train": [],
+        "validation": [],
+        "test": [],
+        "excluded_interval_observations": excluded_interval_observations,
+        "excluded_experiments": excluded_experiments,
+    }
+
+    for name, raw in zip(("train", "validation", "test"), raw_splits):
         xs, ys = [], []
-        assignments[name] = []
 
         for experiment in raw:
-            x, y = make_windows(experiment)
+            inputs, targets = make_windows(experiment, window_config)
             experiment_id = experiment[0].experiment_id
             scenario = experiment[0].scenario
-            if not len(x):
+
+            if not len(inputs):
                 raise ValueError(
-                    f"Experiment {experiment_id} ({scenario}) in {name} has "
-                    f"only {len(experiment)} usable rows. At least "
-                    f"{WindowConfig().history_steps + WindowConfig().horizon_steps} "
-                    "contiguous rows are required for one forecast window."
+                    f"Experiment {experiment_id} ({scenario}) in {name} "
+                    "has no complete contiguous forecast window"
                 )
-            xs.append(x)
-            ys.append(y)
+
+            xs.append(inputs)
+            ys.append(targets)
             assignments[name].append({
                 "experiment_id": experiment_id,
                 "scenario": scenario,
@@ -83,14 +136,9 @@ def _prepare_splits(csv_path):
             })
 
         if not xs:
-            raise ValueError(
-                f"No experiments assigned to {name}"
-            )
+            raise ValueError(f"No experiments assigned to {name}")
 
-        splits[name] = (
-            np.concatenate(xs),
-            np.concatenate(ys),
-        )
+        splits[name] = (np.concatenate(xs), np.concatenate(ys))
 
     return splits, assignments
 
