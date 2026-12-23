@@ -208,6 +208,11 @@ cython_debug/
 # Temporary file for partial code execution
 tempCodeRunnerFile.py
 
+# React/Vite dashboard
+frontend/node_modules/
+frontend/dist/
+frontend/public/model-report.json
+
 # Ruff stuff:
 .ruff_cache/
 
