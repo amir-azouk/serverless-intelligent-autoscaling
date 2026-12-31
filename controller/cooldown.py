@@ -4,8 +4,9 @@
 - Anti-flapping: when scaling down, use the highest target from the last few
   minutes, so a short dip in traffic doesn't remove instances too early.
 
-Scaling up waits less than scaling down, because scaling up late hurts users
-while scaling down late only costs a little idle time.
+Scaling up never waits by default, because scaling up late hurts users while
+scaling down late only costs a little idle time. This matches the Kubernetes
+HPA defaults (scale-up window 0 s, scale-down window 300 s).
 """
 
 from __future__ import annotations
@@ -18,8 +19,9 @@ from typing import Deque, Optional, Tuple
 
 @dataclass(frozen=True)
 class GuardConfig:
-    # Wait 60 s after a change before scaling up again (same as the forecast horizon).
-    scale_up_cooldown_s: int = 60
+    # Scaling up is not delayed. A 60 s wait here blocked a whole spike in the
+    # 31 Dec end-to-end test, so scale-up is only limited by max instances and cost.
+    scale_up_cooldown_s: int = 0
 
     # Wait 300 s after a change before scaling down (Kubernetes default).
     scale_down_cooldown_s: int = 300

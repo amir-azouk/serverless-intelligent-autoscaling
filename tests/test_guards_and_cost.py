@@ -95,9 +95,20 @@ def test_first_change_is_allowed_and_simulated_in_dry_run():
     ScalingDecision.model_validate(d.model_dump())  # still a valid contract message
 
 
-def test_second_scale_up_waits_for_cooldown():
+def test_second_scale_up_is_not_delayed_by_default():
+    # A spike right after a small scale-up must get its instances straight away.
     state = GuardState()
     c = cfg(budget=None)
+    decide(T0, Strategy.PREDICTIVE, svc(0), c, state, prediction=pred(24, T0))  # -> 2
+    t = T0 + timedelta(seconds=5)
+    d = decide(t, Strategy.PREDICTIVE, svc(2), c, state, prediction=pred(60, t))
+    assert d.minimum_instances_target == 5
+    assert Guard.COOLDOWN not in d.blocked_by
+
+
+def test_scale_up_cooldown_still_works_when_configured():
+    state = GuardState()
+    c = cfg(budget=None, guards=GuardConfig(scale_up_cooldown_s=60))
     decide(T0, Strategy.PREDICTIVE, svc(0), c, state, prediction=pred(24, T0))  # -> 2
     t = T0 + timedelta(seconds=30)
     d = decide(t, Strategy.PREDICTIVE, svc(2), c, state, prediction=pred(60, t))
@@ -108,6 +119,15 @@ def test_second_scale_up_waits_for_cooldown():
     t = T0 + timedelta(seconds=60)
     d = decide(t, Strategy.PREDICTIVE, svc(2), c, state, prediction=pred(60, t))
     assert d.minimum_instances_target == 5
+
+
+def test_spike_after_small_scale_up_is_not_missed():
+    # Replays the 31 Dec run: 5 rps, then a 40 rps spike 5 s later, then back to 5.
+    out, state = replay([5, 40, 40, 40, 5, 5, 5], cfg(budget=None))
+    targets = [d.minimum_instances_target for d in out]
+    assert targets[1] == 4  # 40 / (20 * 0.6) = 3.3 -> 4, no cooldown wait
+    assert targets[-1] == 4  # scale-down still held by anti-flapping and cooldown
+    assert state.direction_reversals == 0
 
 
 def test_scale_down_cooldown_is_longer_than_scale_up():
@@ -174,7 +194,12 @@ def test_threshold_strategy_uses_same_guards():
     assert d.minimum_instances_target == 2
     t = T0 + timedelta(seconds=10)
     d = decide(t, Strategy.THRESHOLD, svc(2), cfg(), state, metrics=obs(40, t, active=2))
-    assert Guard.COOLDOWN in d.blocked_by
+    assert d.minimum_instances_target > 2  # scale-up is not delayed
+    up = d.minimum_instances_target
+    t = T0 + timedelta(seconds=20)
+    d = decide(t, Strategy.THRESHOLD, svc(up), cfg(), state, metrics=obs(1, t, active=up))
+    assert d.minimum_instances_target == up  # scale-down is held
+    assert Guard.ANTI_FLAPPING in d.blocked_by
 
 
 # Live mode
