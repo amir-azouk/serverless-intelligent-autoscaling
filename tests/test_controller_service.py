@@ -89,9 +89,13 @@ def test_history_and_cooldown_through_http(clock):
         c.post("/predictions", json=prediction_json(24, clock()))
         clock.advance(5)
         c.post("/predictions", json=prediction_json(60, clock()))
+        clock.advance(5)
+        c.post("/predictions", json=prediction_json(0, clock()))
         history = c.get("/decisions").json()
-        assert [d["minimum_instances_target"] for d in history] == [2, 2]
-        assert "cooldown" in history[-1]["blocked_by"]
+        # Scaling up is immediate, scaling down waits.
+        assert [d["minimum_instances_target"] for d in history] == [2, 5, 5]
+        assert "cooldown" not in history[1]["blocked_by"]
+        assert "anti_flapping" in history[-1]["blocked_by"]
 
 
 def test_threshold_strategy_decides_on_metrics_only(clock):
