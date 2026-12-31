@@ -5,7 +5,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class PredictionResponse(BaseModel):
-    """Prediction payload returned by Member 2's service."""
+    # Prediction payload returned by ML service."""
 
     model_config = ConfigDict(extra="forbid")
 

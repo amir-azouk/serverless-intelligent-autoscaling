@@ -1,0 +1,1 @@
+{"strategy":"predictive","dry_run":true,"decisions":9,"prediction_window":"12/12","metrics_rows_received":38,"metrics_rows_ignored":0,"config_changes":3,"direction_reversals":2,"current_config":{"min_instances":4,"max_instances":10,"max_concurrency":80}}
