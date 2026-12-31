@@ -219,6 +219,57 @@ def test_new_experiment_starts_with_empty_window(clock):
         assert c.get("/stats").json()["prediction_window"] == "1/12"
 
 
+def test_new_experiment_resets_instances_cooldown_and_forecast(clock):
+    # Independent experiments: nothing from run-1 may affect run-2.
+    ctrl = Controller(settings(), clock=clock)
+    with TestClient(create_app(ctrl)) as c:
+        c.post("/metrics", json=metrics_json(10, clock()) | {"experiment_id": "run-1"})
+        c.post("/predictions", json=prediction_json(60, clock()))  # scale up to 5
+        assert ctrl.current.min_instances == 5
+        assert ctrl.state.changes_applied == 1
+
+        clock.advance(5)
+        c.post("/metrics", json=metrics_json(5, clock()) | {"experiment_id": "run-2"})
+        stats = c.get("/stats").json()
+        assert stats["experiment_id"] == "run-2"
+        assert stats["experiments_started"] == 2
+        assert ctrl.current.min_instances == 0          # back to INITIAL_MIN_INSTANCES
+        assert ctrl.state.changes_applied == 0          # cooldown history cleared
+        assert not ctrl.state.recent_targets            # anti-flapping history cleared
+        assert ctrl.latest_prediction is None           # run-1 forecast not reused
+
+        # In run-2 a low forecast scales from 0, not down from 5.
+        d = c.post("/predictions", json=prediction_json(10, clock())).json()
+        assert d["current_config"]["min_instances"] == 0
+        assert d["experiment_id"] == "run-2"
+        assert "anti_flapping" not in d["blocked_by"]
+        # The decision history is kept for the dashboard.
+        assert len(c.get("/decisions").json()) == 2
+
+
+def test_cooldown_still_works_inside_one_experiment(clock):
+    ctrl = Controller(settings(), clock=clock)
+    with TestClient(create_app(ctrl)) as c:
+        c.post("/metrics", json=metrics_json(10, clock()) | {"experiment_id": "run-1"})
+        c.post("/predictions", json=prediction_json(60, clock()))  # -> 5
+        clock.advance(5)
+        c.post("/metrics", json=metrics_json(10, clock()) | {"experiment_id": "run-1"})
+        d = c.post("/predictions", json=prediction_json(0, clock())).json()
+        assert d["minimum_instances_target"] == 5
+        assert "anti_flapping" in d["blocked_by"]
+
+
+def test_forecast_from_previous_experiment_is_dropped(clock):
+    ctrl = Controller(settings(), clock=clock)
+    with TestClient(create_app(ctrl)) as c:
+        c.post("/metrics", json=metrics_json(10, clock()) | {"experiment_id": "run-2"})
+    from controller.contracts import PredictionInput
+    late = PredictionInput.model_validate(prediction_json(60, clock()))
+    assert ctrl.on_prediction(late, for_experiment="run-1") is None
+    assert ctrl.latest_prediction is None
+    assert ctrl.on_prediction(late, for_experiment="run-2") is not None
+
+
 def _rows(n=3, **override):
     return [metrics_json(1, T0 + timedelta(seconds=5 * i)) | override for i in range(n)]
 

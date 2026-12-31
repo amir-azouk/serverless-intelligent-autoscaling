@@ -6,6 +6,11 @@
 - GET /decisions/latest and GET /decisions: for the dashboard.
 - GET /health and GET /stats: status checks.
 
+Each experiment (EXPERIMENT_ID from the generator) starts from a clean state:
+instance count, cooldown, anti-flapping history, forecast and window are reset,
+so scenarios can be compared fairly. Cooldown and anti-flapping still work as
+normal inside an experiment. The decision history is kept for the dashboard.
+
 Run: uvicorn controller.service:app --port 8001
 """
 
@@ -61,13 +66,19 @@ class Controller:
         self.window: deque[MetricsSnapshot] = deque(maxlen=settings.prediction_window)
         self.rows_received = 0
         self.rows_ignored = 0  # rows skipped (no rate, or a different experiment)
+        self.experiment_id: Optional[str] = None  # experiment we are working on now
+        self.experiments_started = 0
         self._lock = threading.Lock()
         self._log_path = Path(settings.decision_log_path) if settings.decision_log_path else None
 
     # Inputs
 
-    def on_prediction(self, prediction: PredictionInput) -> Optional[ScalingDecision]:
+    def on_prediction(self, prediction: PredictionInput,
+                      for_experiment: Optional[str] = None) -> Optional[ScalingDecision]:
         with self._lock:
+            # Drop a forecast that was asked for before a new experiment started.
+            if for_experiment is not None and for_experiment != self.experiment_id:
+                return None
             self.latest_prediction = prediction
             if self.settings.strategy is Strategy.PREDICTIVE:
                 return self._decide()
@@ -86,10 +97,9 @@ class Controller:
             if not self._usable(metrics):
                 self.rows_ignored += 1
                 return None
+            if metrics.experiment_id != self.experiment_id:
+                self._start_experiment(metrics.experiment_id)
             self.latest_metrics = metrics
-            # A new experiment starts with an empty window, so experiments are never mixed.
-            if self.window and metrics.experiment_id != self.window[-1].experiment_id:
-                self.window.clear()
             if (metrics.source.value == self.settings.prediction_input_source
                     and abs(metrics.interval_seconds - self.settings.prediction_input_interval_s) <= 0.5
                     and (not self.window or metrics.timestamp > self.window[-1].timestamp)):
@@ -97,6 +107,18 @@ class Controller:
             if self.settings.strategy is Strategy.THRESHOLD:
                 return self._decide()
             return None
+
+    def _start_experiment(self, experiment_id: Optional[str]) -> None:
+        """Reset everything that would carry one experiment into the next."""
+        if self.experiment_id is not None or self.experiments_started:
+            log.info("new experiment %s: resetting controller state", experiment_id)
+        self.experiment_id = experiment_id
+        self.experiments_started += 1
+        self.state = GuardState()
+        self.current = self.settings.initial_service_config()
+        self.latest_prediction = None
+        self.latest_metrics = None
+        self.window.clear()
 
     def prediction_request(self) -> Optional[PredictionRequest]:
         """The last 12 rows, or None if we don't have 12 yet or the newest row is too old."""
@@ -156,6 +178,8 @@ class Controller:
                 "prediction_window": f"{len(self.window)}/{self.settings.prediction_window}",
                 "metrics_rows_received": self.rows_received,
                 "metrics_rows_ignored": self.rows_ignored,
+                "experiment_id": self.experiment_id,
+                "experiments_started": self.experiments_started,
                 "config_changes": self.state.changes_applied,
                 "direction_reversals": self.state.direction_reversals,
                 "current_config": self.current.model_dump(),
@@ -178,8 +202,9 @@ async def poll_predictions(controller: Controller, url: str, interval_s: float) 
                 log.info("waiting for %d recent observations before asking for a prediction",
                          controller.settings.prediction_window)
             else:
+                experiment = body.observations[-1].experiment_id
                 p = await asyncio.to_thread(request_prediction, url, body)
-                controller.on_prediction(p)
+                controller.on_prediction(p, for_experiment=experiment)
         except Exception as exc:  # log the error and keep going
             log.warning("prediction request failed: %s", exc)
         await asyncio.sleep(interval_s)
